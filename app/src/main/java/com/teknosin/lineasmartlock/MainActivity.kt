@@ -293,7 +293,7 @@ class MainActivity : Activity() {
         ObdManager.onUpdate = { runOnUiThread { refresh() } }
         window.decorView.removeCallbacks(clockTick)
         window.decorView.postDelayed(clockTick, 30000)
-        if (::content.isInitialized && tab == 4) showTab(4)   // pil ayarı durumunu tazele
+        if (::content.isInitialized && tab == 5) showTab(5)   // pil ayarı durumunu tazele
     }
 
     private fun connectBle() {
@@ -1208,7 +1208,8 @@ class MainActivity : Activity() {
             Triple("Radar", R.drawable.ic_radar, 1),
             Triple("Sistem", R.drawable.ic_tune, 2),
             Triple("Aktivite", R.drawable.ic_list, 3),
-            Triple("Ayarlar", R.drawable.ic_settings, 4)
+            Triple("OBD2", R.drawable.ic_tune, 4),
+            Triple("Ayarlar", R.drawable.ic_settings, 5)
         )
         items.forEach { (name, ic, idx) ->
             val sel = idx == tab
@@ -1237,6 +1238,7 @@ class MainActivity : Activity() {
             1 -> screenRadar()
             2 -> screenSystem()
             3 -> screenActivity()
+            4 -> screenObd()
             else -> screenSettings()
         }
         refresh()
@@ -1945,6 +1947,111 @@ class MainActivity : Activity() {
         c.put(tv("Linea Smart Access · v$ver", 12f, p.faint).apply { gravity = Gravity.CENTER }, top = 18)
     }
 
+    // ───────────────────────── OBD2 TEŞHİS ─────────────────────────
+    private fun screenObd() {
+        val c = content
+        title("OBD2 Teşhis", "Motor verileri ve arıza takibi · ELM327 Bluetooth")
+
+        val connection = card(18, 22)
+        val head = hrow()
+        val info = vcol()
+        info.put(tv("ELM327 bağlantısı", 17f, p.ink, fBold))
+        val deviceLine = info.put(tv("", 12.5f, p.muted), top = 3)
+        head.put(info, w = 0, weight = 1f, right = 8)
+        val enabledToggle = toggle(prefs.getBoolean("obdEnabled", false), p.ok) { v ->
+            prefs.edit().putBoolean("obdEnabled", v).apply()
+            ObdManager.start(this)
+            if (v && prefs.getString("obdAddress", null) == null) toast("Önce ELM327 cihazını seç.")
+            true
+        }
+        head.put(enabledToggle, w = WRAP)
+        connection.put(head)
+        val statusLine = connection.put(tv("", 13f, p.muted), top = 12)
+        connection.put(button("ELM327 cihazını seç", BtnStyle.PRIMARY, h = 46) { pickElm() }, top = 12)
+        connection.put(tv("ELM327 telefonda Bluetooth ile eşleştirilmiş olmalı. Torque gibi başka OBD uygulamalarını bağlantı sırasında kapat.", 12f, p.faint), top = 10)
+        c.put(connection, top = 16)
+
+        val live = card(18, 22)
+        live.put(tv("Canlı motor verileri", 17f, p.ink, fBold))
+        live.put(tv("ECU'nun desteklediği ve okuyabildiğimiz standart OBD-II parametreleri.", 12.5f, p.muted), top = 3)
+
+        fun metric(label: String, unit: String): Pair<TextView, TextView> {
+            val box = card(14, 18).apply { background = rounded(p.surface2, 18) }
+            val value = box.put(tv("—", 25f, p.ink, fBold))
+            val caption = box.put(tv(label, 12f, p.muted, fMed), top = 2)
+            if (unit.isNotEmpty()) caption.text = "$label · $unit"
+            live.put(box, w = 0, weight = 1f, top = 8, right = 4)
+            return value to caption
+        }
+        fun metricRow() = hrow(Gravity.TOP)
+        val row1 = metricRow()
+        val rpm = metric("Motor devri", "rpm")
+        val speed = metric("Hız", "km/h")
+        row1.put(live.getChildAt(live.childCount - 2), w = 0, weight = 1f, right = 6)
+        row1.put(live.getChildAt(live.childCount - 1), w = 0, weight = 1f, left = 6)
+        live.removeViews(live.childCount - 2, 2)
+        live.put(row1, top = 8)
+
+        val row2 = metricRow()
+        val boost = metric("Hesaplanan turbo", "bar")
+        val coolant = metric("Soğutma suyu", "°C")
+        row2.put(live.getChildAt(live.childCount - 2), w = 0, weight = 1f, right = 6)
+        row2.put(live.getChildAt(live.childCount - 1), w = 0, weight = 1f, left = 6)
+        live.removeViews(live.childCount - 2, 2)
+        live.put(row2, top = 8)
+
+        val row3 = metricRow()
+        val intake = metric("Emme havası", "°C")
+        val load = metric("Motor yükü", "%")
+        row3.put(live.getChildAt(live.childCount - 2), w = 0, weight = 1f, right = 6)
+        row3.put(live.getChildAt(live.childCount - 1), w = 0, weight = 1f, left = 6)
+        live.removeViews(live.childCount - 2, 2)
+        live.put(row3, top = 8)
+
+        val row4 = metricRow()
+        val throttle = metric("Gaz kelebeği", "%")
+        val fuel = metric("Yakıt seviyesi", "%")
+        row4.put(live.getChildAt(live.childCount - 2), w = 0, weight = 1f, right = 6)
+        row4.put(live.getChildAt(live.childCount - 1), w = 0, weight = 1f, left = 6)
+        live.removeViews(live.childCount - 2, 2)
+        live.put(row4, top = 8)
+
+        val voltCard = card(14, 18).apply { background = rounded(p.surface2, 18) }
+        val volt = voltCard.put(tv("—", 25f, p.ink, fBold))
+        voltCard.put(tv("Araç voltajı · V", 12f, p.muted, fMed), top = 2)
+        live.put(voltCard, top = 8)
+        c.put(live, top = 12)
+
+        val note = card(16, 20)
+        note.put(tv("Ölçüm notları", 15f, p.ink, fBold))
+        val noteText = note.put(tv("ECU verisi bekleniyor.", 12.5f, p.muted), top = 5)
+        note.put(tv("Turbo değeri MAP basıncından atmosfer basıncı çıkarılarak hesaplanır; negatif değer gaz kelebeği kapalıyken vakumu gösterebilir. Desteklenmeyen PID'ler boş kalır.", 12f, p.faint), top = 8)
+        c.put(note, top = 12)
+
+        bind {
+            val d = ObdManager.data
+            val name = prefs.getString("obdName", null)
+            deviceLine.text = if (name.isNullOrBlank()) "Cihaz seçilmedi" else name
+            statusLine.text = d.status
+            statusLine.setTextColor(if (d.ecu) p.ok else p.muted)
+            enabledToggle.setOn(prefs.getBoolean("obdEnabled", false))
+            rpm.text = if (d.rpm >= 0) "%,d".format(Locale.getDefault(), d.rpm) else "—"
+            speed.text = if (d.speed >= 0) d.speed.toString() else "—"
+            boost.first.text = if (d.boost.isFinite()) String.format(Locale.getDefault(), "%+.2f", d.boost) else "—"
+            coolant.first.text = if (d.coolant > -100) d.coolant.toString() else "—"
+            intake.first.text = if (d.intake > -100) d.intake.toString() else "—"
+            load.first.text = if (d.load >= 0) d.load.toString() else "—"
+            throttle.first.text = if (d.throttle >= 0) d.throttle.toString() else "—"
+            fuel.first.text = if (d.fuel >= 0) d.fuel.toString() else "—"
+            volt.text = if (d.volt > 0) String.format(Locale.getDefault(), "%.2f", d.volt) else "—"
+            noteText.text = when {
+                !d.connected -> "ELM327 bağlantısı kurulmadı. Cihazı seçip bağlantıyı etkinleştir."
+                !d.ecu -> "ELM327 bağlı; ECU'dan geçerli motor verisi bekleniyor. Kontağı aç."
+                else -> "ECU canlı veri iletiyor. Son yanıt: ${d.lastRaw.ifBlank { "—" }}"
+            }
+        }
+    }
+
     // ───────────────────────── AYARLAR ─────────────────────────
     private fun screenSettings() {
         val c = content
@@ -2139,39 +2246,6 @@ class MainActivity : Activity() {
         )
         vb.put(tv("Araçtan geri bildirim olmadığı için titreşim, ESP32'nin bildirdiği kilit durumu değişince verilir.", 12f, p.faint), top = 10)
         c.put(vb, top = 12)
-
-        // Araç verisi (ELM327)
-        val ob = card(18, 22)
-        val obr = hrow()
-        val obc = vcol()
-        obc.put(tv("Araç verisi (ELM327)", 17f, p.ink, fBold))
-        val obSub = obc.put(tv("", 13f, p.muted), top = 2)
-        obr.put(obc, w = 0, weight = 1f, right = 8)
-        obr.put(
-            toggle(prefs.getBoolean("obdEnabled", false), p.ok) { v ->
-                prefs.edit().putBoolean("obdEnabled", v).apply()
-                ObdManager.start(this)
-                if (v && prefs.getString("obdAddress", null) == null) toast("Önce ELM327 cihazını seç.")
-                true
-            },
-            w = WRAP
-        )
-        ob.put(obr)
-        ob.put(button("ELM327 cihazını seç", h = 46) { pickElm() }, top = 12)
-        val obStatus = ob.put(tv("", 13.5f, p.ink, fMed), top = 10)
-        ob.put(
-            tv("Torque yerine hız, devir, motor sıcaklığı, akü voltajı gibi verileri bu uygulama okur. ELM327 telefonun Bluetooth ayarlarından eşleşmiş olmalı. " +
-                "ELM327 aynı anda tek uygulamaya bağlanır: Torque'u kapat. Araca binince ELM327 yakına gelince otomatik bağlanır. Veriler Ana sayfada görünür.",
-                12f, p.faint).apply { setLineSpacing(0f, 1.12f) },
-            top = 10
-        )
-        c.put(ob, top = 12)
-        bind {
-            val nm = prefs.getString("obdName", null)
-            obSub.text = if (nm == null) "Cihaz seçilmedi" else "Cihaz: $nm"
-            obStatus.text = ObdManager.data.status +
-                (if (ObdManager.data.lastRaw.isNotEmpty()) "\nSon cevap: " + ObdManager.data.lastRaw else "")
-        }
 
         // Güç profili
         val pw = card(18, 22)

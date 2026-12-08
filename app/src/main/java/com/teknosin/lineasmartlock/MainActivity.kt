@@ -2132,7 +2132,7 @@ class MainActivity : Activity() {
                 val gaugeRow = hrow(Gravity.TOP)
                 pair.forEachIndexed { index, spec ->
                     val tile = card(8, 16).apply { background = rounded(p.surface2, 16) }
-                    val gauge = ObdGaugeView(this, spec.label, spec.unit, spec.min, spec.max, p.accent, p.stroke, p.ink, p.muted)
+                    val gauge = ObdGaugeView(this, spec.label, spec.unit, spec.min, spec.max, p.accent, p.line, p.ink, p.muted)
                     tile.put(gauge, h = dp(148))
                     gaugeRow.put(tile, w = 0, weight = 1f, right = if (index == 0 && pair.size == 2) 5 else 0, left = if (index == 1) 5 else 0)
                     gaugeBindings.add(gauge to spec)

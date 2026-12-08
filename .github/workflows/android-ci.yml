@@ -29,6 +29,9 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Configure Android SDK path
+        run: printf 'sdk.dir=%s\\n' "$ANDROID_HOME" > local.properties
+
       - name: Build APK
         run: bash gradlew assembleDebug
 

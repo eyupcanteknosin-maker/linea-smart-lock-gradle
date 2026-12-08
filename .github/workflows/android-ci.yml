@@ -1,0 +1,74 @@
+name: Android CI
+
+on:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Prepare Android project
+        run: |
+          mkdir -p "$RUNNER_TEMP/android-project"
+          unzip -q LineaSmartLock_v13_1.zip \
+            'LineaSmartLock/app/*' \
+            'LineaSmartLock/gradle/wrapper/*' \
+            -d "$RUNNER_TEMP/android-project"
+          cp -R "$RUNNER_TEMP/android-project/LineaSmartLock/app" ./app
+          mkdir -p gradle/wrapper
+          cp "$RUNNER_TEMP/android-project/LineaSmartLock/gradle/wrapper/"* gradle/wrapper/
+          printf 'sdk.dir=%s\n' "$ANDROID_HOME" > local.properties
+
+      - name: Build APK
+        run: bash gradlew assembleDebug
+
+      - name: Align and sign APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
+          : "${KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD secret}"
+          : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS secret}"
+          : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD secret}"
+
+          keystore="$RUNNER_TEMP/linea-smart-lock.jks"
+          aligned_apk=app/build/outputs/apk/debug/app-debug-aligned.apk
+          signed_apk=app/build/outputs/apk/debug/app-debug-signed.apk
+          trap 'rm -f "$keystore"' EXIT
+
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+
+          build_tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$build_tools_dir/zipalign" -f -p 4 \
+            app/build/outputs/apk/debug/app-debug.apk "$aligned_apk"
+          "$build_tools_dir/apksigner" sign \
+            --ks "$keystore" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:KEYSTORE_PASSWORD \
+            --key-pass env:KEY_PASSWORD \
+            --out "$signed_apk" \
+            "$aligned_apk"
+          "$build_tools_dir/apksigner" verify "$signed_apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineaSmartLock-apk
+          path: app/build/outputs/apk/debug/app-debug-signed.apk

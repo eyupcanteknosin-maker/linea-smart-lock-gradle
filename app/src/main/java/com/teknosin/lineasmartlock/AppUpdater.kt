@@ -43,16 +43,21 @@ class AppUpdater(private val activity: Activity) {
                 val apkUrl = json.getString("apkUrl")
                 val sha256 = json.getString("sha256").lowercase()
                 val notes = json.optString("releaseNotes", "Performans ve kararlılık iyileştirmeleri.")
+                val packageInfo = activity.packageManager.getPackageInfo(activity.packageName, 0)
+                val currentName = packageInfo.versionName ?: "Bilinmiyor"
                 val currentCode = if (android.os.Build.VERSION.SDK_INT >= 28) {
-                    activity.packageManager.getPackageInfo(activity.packageName, 0).longVersionCode.toInt()
+                    packageInfo.longVersionCode.toInt()
                 } else {
                     @Suppress("DEPRECATION")
-                    activity.packageManager.getPackageInfo(activity.packageName, 0).versionCode
+                    packageInfo.versionCode
                 }
                 main.post {
                     if (activity.isFinishing || activity.isDestroyed) return@post
-                    if (remoteCode > currentCode) showUpdate(remoteName, remoteCode, apkUrl, sha256, notes)
-                    else if (!silent) Toast.makeText(activity, "Uygulama güncel.", Toast.LENGTH_SHORT).show()
+                    if (remoteCode > currentCode) {
+                        showUpdate(remoteName, remoteCode, currentName, currentCode, apkUrl, sha256, notes)
+                    } else if (!silent) {
+                        showVersionStatus(currentName, currentCode, remoteName, remoteCode)
+                    }
                 }
             } catch (e: Exception) {
                 if (!silent) main.post {
@@ -62,10 +67,36 @@ class AppUpdater(private val activity: Activity) {
         }
     }
 
-    private fun showUpdate(name: String, code: Int, apkUrl: String, sha256: String, notes: String) {
+    private fun showVersionStatus(installedName: String, installedCode: Int, remoteName: String, remoteCode: Int) {
+        val status = when {
+            remoteCode == installedCode -> "Sürüm kodları aynı. Uygulama güncel."
+            else -> "DİKKAT: GitHub'daki yayın telefondaki sürümden daha eski görünüyor. Yayın dosyasını kontrol etmek gerekiyor."
+        }
         AlertDialog.Builder(activity)
-            .setTitle("Yeni sürüm: $name")
-            .setMessage("$notes\n\nYüklü sürümden daha yeni bir sürüm bulundu. APK indirilsin mi?")
+            .setTitle("Sürüm bilgisi")
+            .setMessage(
+                "Telefondaki sürüm: $installedName (kod: $installedCode)\n" +
+                    "GitHub'daki sürüm: $remoteName (kod: $remoteCode)\n\n$status"
+            )
+            .setPositiveButton("Tamam", null)
+            .show()
+    }
+
+    private fun showUpdate(
+        name: String,
+        code: Int,
+        installedName: String,
+        installedCode: Int,
+        apkUrl: String,
+        sha256: String,
+        notes: String
+    ) {
+        AlertDialog.Builder(activity)
+            .setTitle("Güncelleme mevcut: $name")
+            .setMessage(
+                "Telefondaki sürüm: $installedName (kod: $installedCode)\n" +
+                    "Yeni sürüm: $name (kod: $code)\n\n$notes\n\nYeni APK indirilsin mi?"
+            )
             .setNegativeButton("Daha sonra", null)
             .setPositiveButton("İndir ve yükle") { _, _ -> download(apkUrl, sha256, name) }
             .show()

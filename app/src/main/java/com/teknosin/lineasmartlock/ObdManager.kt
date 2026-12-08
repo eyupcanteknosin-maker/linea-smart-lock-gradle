@@ -15,6 +15,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * ELM327 (Bluetooth klasik / SPP) üzerinden araç verisini okur: hız, devir, motor sıcaklığı, akü voltajı vb.
@@ -51,6 +52,18 @@ object ObdManager {
         @Volatile var supportedPids: Set<Int> = emptySet()
         @Volatile var lastRaw = ""           // son ham cevap (sorun giderme)
     }
+
+    data class TroubleCodes(
+        val stored: List<String> = emptyList(),
+        val pending: List<String> = emptyList(),
+        val permanent: List<String> = emptyList(),
+        val status: String = "Henüz okunmadı",
+        val timestamp: Long = 0L
+    )
+    private data class DiagnosticTask(val action: (InputStream, OutputStream) -> Unit)
+    private val diagnosticQueue = ConcurrentLinkedQueue<DiagnosticTask>()
+    @Volatile var troubleCodes = TroubleCodes()
+        private set
 
     val data = Data()
     @Volatile var onUpdate: (() -> Unit)? = null
@@ -266,6 +279,79 @@ object ObdManager {
         return result
     }
 
+    private fun parseDtcCodes(response: String, responseMode: String): List<String> {
+        val compact = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+        val marker = responseMode
+        val start = compact.indexOf(marker)
+        if (start < 0) return emptyList()
+        val payload = compact.substring(start + marker.length)
+        val result = linkedSetOf<String>()
+        var i = 0
+        while (i + 4 <= payload.length) {
+            val a = payload.substring(i, i + 2).toIntOrNull(16) ?: break
+            val b = payload.substring(i + 2, i + 4).toIntOrNull(16) ?: break
+            i += 4
+            if (a == 0 && b == 0) continue
+            val prefix = when ((a shr 6) and 0x03) {
+                0 -> "P"
+                1 -> "C"
+                2 -> "B"
+                else -> "U"
+            }
+            val first = (a shr 4) and 0x03
+            result.add(prefix + first + "%1X%1X%1X".format(a and 0x0F, (b shr 4) and 0x0F, b and 0x0F))
+        }
+        return result.toList()
+    }
+
+    /** Teşhis komutları canlı PID döngüsünü bozmasın diye aynı ELM327 okuyucu kuyruğunda çalışır. */
+    fun readTroubleCodes(callback: (TroubleCodes) -> Unit) {
+        if (!data.connected) {
+            callback(TroubleCodes(status = "ELM327 bağlı değil"))
+            return
+        }
+        diagnosticQueue.add(DiagnosticTask { inp, out ->
+            try {
+                val storedRaw = cmd(inp, out, "03", 2500)
+                val pendingRaw = cmd(inp, out, "07", 2500)
+                val permanentRaw = cmd(inp, out, "0A", 2500)
+                val result = TroubleCodes(
+                    parseDtcCodes(storedRaw, "43"),
+                    parseDtcCodes(pendingRaw, "47"),
+                    parseDtcCodes(permanentRaw, "4A"),
+                    "Arıza kodları ECU'dan okundu",
+                    System.currentTimeMillis()
+                )
+                troubleCodes = result
+                callback(result)
+            } catch (e: Exception) {
+                callback(TroubleCodes(status = "Okuma başarısız: ${e.message ?: "ELM327 yanıt vermedi"}"))
+            }
+        })
+    }
+
+    /** Mode 04 ECU arıza kodlarını ve ilgili emisyon verilerini temizler. */
+    fun clearTroubleCodes(callback: (String) -> Unit) {
+        if (!data.connected) {
+            callback("ELM327 bağlı değil")
+            return
+        }
+        diagnosticQueue.add(DiagnosticTask { inp, out ->
+            try {
+                val response = cmd(inp, out, "04", 4000)
+                val compact = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+                if ("44" in compact) {
+                    troubleCodes = TroubleCodes(status = "ECU temizleme komutunu onayladı", timestamp = System.currentTimeMillis())
+                    callback("ECU temizleme komutunu onayladı. Arıza kodları yeniden okunmalı.")
+                } else {
+                    callback("ECU temizleme komutunu doğrulamadı: ${response.ifBlank { "yanıt yok" }}")
+                }
+            } catch (e: Exception) {
+                callback("Temizleme başarısız: ${e.message ?: "ELM327 yanıt vermedi"}")
+            }
+        })
+    }
+
     private fun session(socket: BluetoothSocket) {
         val inp = socket.inputStream
         val out = socket.outputStream
@@ -290,6 +376,9 @@ object ObdManager {
         var ecuFails = 0
         var silent = 0
         while (running && enabled()) {
+            diagnosticQueue.poll()?.let { task ->
+                try { task.action(inp, out) } catch (_: Exception) {}
+            }
             iter++
             if (iter % 5 == 1) {
                 val v = cmd(inp, out, "ATRV", 1500)

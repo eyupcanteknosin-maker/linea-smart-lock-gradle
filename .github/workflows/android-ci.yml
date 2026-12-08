@@ -29,6 +29,9 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
+      - name: Cache Gradle distribution and dependencies
+        uses: gradle/actions/setup-gradle@v4
+
       - name: Configure Android SDK path
         run: printf 'sdk.dir=%s\\n' "$ANDROID_HOME" > local.properties
 

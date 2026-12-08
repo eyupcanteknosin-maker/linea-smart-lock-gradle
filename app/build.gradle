@@ -9,8 +9,8 @@ android {
         applicationId 'com.teknosin.lineasmartlock'
         minSdk 26
         targetSdk 35
-        versionCode 37
-        versionName '13.2.4'
+        versionCode 38
+        versionName '13.2.5'
     }
 
     kotlinOptions {

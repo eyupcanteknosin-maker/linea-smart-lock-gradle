@@ -88,7 +88,7 @@ jobs:
               "versionName": name,
               "apkUrl": f"https://github.com/{repo}/releases/download/latest/LineaSmartLock.apk",
               "sha256": digest,
-              "releaseNotes": "Sürüş günlüğü, son sağlıklı OBD verisi, 105°C motor sıcaklığı uyarısı ve döndürülebilir Linea 3D görünümü."
+              "releaseNotes": "Sürüş günlüğü, son sağlıklı OBD verisi ve 105°C motor sıcaklığı uyarısı. Ana ekranda önceki kırmızı Linea görseli geri yüklendi."
           }, ensure_ascii=False, indent=2))
           PY
           cat latest.json

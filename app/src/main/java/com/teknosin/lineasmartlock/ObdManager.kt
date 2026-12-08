@@ -1,0 +1,234 @@
+package com.teknosin.lineasmartlock
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothSocket
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+/**
+ * ELM327 (Bluetooth klasik / SPP) üzerinden araç verisini okur: hız, devir, motor sıcaklığı, akü voltajı vb.
+ * Uygulamanın arka plan servisiyle birlikte çalışır; ELM327 seçili ve etkinse araç yakına gelince kendiliğinden bağlanır.
+ * ELM327 aynı anda tek uygulamaya bağlanır, bu yüzden Torque kapalı olmalı.
+ */
+object ObdManager {
+    class Data {
+        @Volatile var connected = false      // ELM327'ye bağlı
+        @Volatile var ecu = false            // araç beyni cevap veriyor (kontak/motor açık)
+        @Volatile var status = "Kapalı"
+        @Volatile var speed = -1
+        @Volatile var rpm = -1
+        @Volatile var coolant = -999
+        @Volatile var intake = -999
+        @Volatile var load = -1
+        @Volatile var fuel = -1
+        @Volatile var throttle = -1
+        @Volatile var volt = -1.0
+        @Volatile var boost = Double.NaN     // turbo basıncı, bar (emme manifoldu - atmosfer)
+        @Volatile var lastRaw = ""           // son ham cevap (sorun giderme)
+    }
+
+    val data = Data()
+    @Volatile var onUpdate: (() -> Unit)? = null
+
+    private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
+    @Volatile private var running = false
+    private var thread: Thread? = null
+    private var appCtx: Context? = null
+
+    fun start(ctx: Context) {
+        if (running) return
+        appCtx = ctx.applicationContext
+        running = true
+        thread = Thread { loop() }.apply { isDaemon = true; name = "obd-reader"; start() }
+    }
+
+    fun stop() {
+        running = false
+        thread?.interrupt()
+    }
+
+    private fun prefs() = appCtx!!.getSharedPreferences("linea_access_pro", Context.MODE_PRIVATE)
+    private fun enabled() = prefs().getBoolean("obdEnabled", false)
+
+    private fun sleepMs(ms: Long) {
+        try { Thread.sleep(ms) } catch (_: InterruptedException) {}
+    }
+
+    private fun setStatus(s: String, connected: Boolean = data.connected) {
+        data.status = s
+        data.connected = connected
+        onUpdate?.invoke()
+    }
+
+    private fun resetValues() {
+        data.speed = -1; data.rpm = -1; data.coolant = -999; data.intake = -999
+        data.load = -1; data.fuel = -1; data.throttle = -1; data.volt = -1.0
+        data.boost = Double.NaN
+        data.ecu = false
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun loop() {
+        val ctx = appCtx ?: return
+        while (running) {
+            val p = prefs()
+            val addr = p.getString("obdAddress", null)
+            if (!p.getBoolean("obdEnabled", false)) { setStatus("Kapalı", false); sleepMs(2500); continue }
+            if (addr == null) { setStatus("ELM327 seçilmedi", false); sleepMs(2500); continue }
+            val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
+            if (adapter == null || !adapter.isEnabled) { setStatus("Telefon Bluetooth'u kapalı", false); sleepMs(5000); continue }
+            if (Build.VERSION.SDK_INT >= 31 &&
+                ctx.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+                setStatus("Bluetooth izni yok", false); sleepMs(5000); continue
+            }
+            var socket: BluetoothSocket? = null
+            try {
+                setStatus("ELM327 aranıyor…", false)
+                socket = openSocket(adapter.getRemoteDevice(addr))
+                session(socket)
+            } catch (_: Exception) {
+            } finally {
+                try { socket?.close() } catch (_: Exception) {}
+                resetValues()
+            }
+            if (running) { setStatus("ELM327 aranıyor… (araç yakında değil)", false); sleepMs(7000) }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun openSocket(dev: BluetoothDevice): BluetoothSocket {
+        var s: BluetoothSocket? = null
+        try { s = dev.createRfcommSocketToServiceRecord(SPP); s.connect(); return s } catch (_: Exception) { try { s?.close() } catch (_: Exception) {} }
+        try { s = dev.createInsecureRfcommSocketToServiceRecord(SPP); s.connect(); return s } catch (_: Exception) { try { s?.close() } catch (_: Exception) {} }
+        val m = dev.javaClass.getMethod("createRfcommSocket", Int::class.javaPrimitiveType)
+        val f = m.invoke(dev, 1) as BluetoothSocket
+        f.connect()
+        return f
+    }
+
+    private fun cmd(inp: InputStream, out: OutputStream, c: String, timeout: Long): String {
+        while (inp.available() > 0) inp.read()
+        out.write((c + "\r").toByteArray())
+        out.flush()
+        val sb = StringBuilder()
+        val end = System.currentTimeMillis() + timeout
+        while (System.currentTimeMillis() < end) {
+            if (inp.available() > 0) {
+                val b = inp.read()
+                if (b < 0) throw IOException("closed")
+                val ch = b.toChar()
+                if (ch == '>') break
+                sb.append(ch)
+            } else {
+                Thread.sleep(8)
+            }
+        }
+        return sb.toString().replace('\r', ' ').replace('\n', ' ').trim()
+    }
+
+    /** "41 0C 1A F8" benzeri cevaptan, başlıktan sonraki baytları döndürür. */
+    private fun bytesFor(resp: String, pid: String): IntArray? {
+        val s = resp.uppercase().replace(" ", "")
+        val h = "41$pid"
+        val i = s.indexOf(h)
+        if (i < 0) return null
+        val hex = s.substring(i + h.length)
+        val n = minOf(hex.length / 2, 4)
+        if (n == 0) return null
+        val arr = IntArray(n)
+        for (k in 0 until n) {
+            arr[k] = hex.substring(k * 2, k * 2 + 2).toIntOrNull(16) ?: return null
+        }
+        return arr
+    }
+
+    private fun session(socket: BluetoothSocket) {
+        val inp = socket.inputStream
+        val out = socket.outputStream
+        data.connected = true
+        setStatus("ELM327 bağlı, araç aranıyor…", true)
+        cmd(inp, out, "ATZ", 3500)
+        for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATSP0")) cmd(inp, out, c, 1500)
+
+        val rest = listOf("42", "04", "2F", "0F", "11")
+        val failCount = HashMap<String, Int>()
+        val protos = listOf("0", "6", "7", "5")   // otomatik, CAN 11bit/500k, CAN 29bit/500k, KWP
+        var protoTry = 0
+        var baro = 101.0                          // kPa; 0133 okunamazsa deniz seviyesi varsayılır
+        var iter = 0
+        var ecuFails = 0
+        var silent = 0
+        while (running && enabled()) {
+            iter++
+            if (iter % 5 == 1) {
+                val v = cmd(inp, out, "ATRV", 1500)
+                Regex("([0-9]+\\.?[0-9]*)").find(v)?.value?.toDoubleOrNull()?.let { if (it in 5.0..20.0) data.volt = it }
+                if (v.isEmpty()) { silent++; if (silent >= 4) throw IOException("silent") } else silent = 0
+            }
+            val rawRpm = cmd(inp, out, "010C", 5000)
+            data.lastRaw = rawRpm.take(70)
+            val rpmBytes = bytesFor(rawRpm, "0C")
+            if (rpmBytes == null || rpmBytes.size < 2) {
+                ecuFails++
+                if (ecuFails >= 2) {
+                    data.ecu = false
+                    data.speed = -1; data.rpm = -1; data.coolant = -999; data.intake = -999
+                    data.load = -1; data.fuel = -1; data.throttle = -1; data.boost = Double.NaN
+                    setStatus("ELM327 bağlı · kontak / motor kapalı ya da araç cevap vermiyor", true)
+                    // Protokol bulunamıyorsa sırayla farklı protokolleri dene
+                    protoTry++
+                    if (protoTry % 3 == 0) {
+                        val sp = protos[(protoTry / 3) % protos.size]
+                        cmd(inp, out, "ATSP$sp", 1500)
+                        data.lastRaw = (data.lastRaw + " | ATSP$sp").takeLast(80)
+                    }
+                    sleepMs(2000)
+                    continue
+                }
+            } else {
+                ecuFails = 0
+                data.ecu = true
+                data.rpm = (rpmBytes[0] * 256 + rpmBytes[1]) / 4
+
+                // Turbo basıncı: emme manifoldu mutlak basıncı (010B) - atmosfer basıncı
+                if ((failCount["0B"] ?: 0) < 3) {
+                    val mb = bytesFor(cmd(inp, out, "010B", 1500), "0B")
+                    if (mb == null) failCount["0B"] = (failCount["0B"] ?: 0) + 1
+                    else data.boost = (mb[0] - baro) / 100.0
+                }
+                if (iter % 3 == 0) {
+                    bytesFor(cmd(inp, out, "0105", 1500), "05")?.let { data.coolant = it[0] - 40 }
+                }
+                if (iter % 2 == 0) {
+                    bytesFor(cmd(inp, out, "010D", 1500), "0D")?.let { data.speed = it[0] }
+                }
+                if (iter % 20 == 1) {
+                    bytesFor(cmd(inp, out, "0133", 1500), "33")?.let { if (it[0] in 60..110) baro = it[0].toDouble() }
+                }
+                if (iter % 4 == 2) {
+                    val pid = rest[(iter / 4) % rest.size]
+                    if ((failCount[pid] ?: 0) < 3) {
+                        val b = bytesFor(cmd(inp, out, "01$pid", 1500), pid)
+                        if (b == null) failCount[pid] = (failCount[pid] ?: 0) + 1
+                        else when (pid) {
+                            "0F" -> data.intake = b[0] - 40
+                            "04" -> data.load = b[0] * 100 / 255
+                            "2F" -> data.fuel = b[0] * 100 / 255
+                            "11" -> data.throttle = b[0] * 100 / 255
+                            "42" -> if (b.size >= 2 && data.volt < 0) data.volt = (b[0] * 256 + b[1]) / 1000.0
+                            else -> {}
+                        }
+                    }
+                }
+                setStatus("Canlı veri", true)
+            }
+        }
+    }
+}

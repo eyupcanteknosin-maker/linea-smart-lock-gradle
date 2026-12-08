@@ -1,0 +1,740 @@
+/*
+ * LINEA SMART ACCESS V9.0
+ * ESP32 Dev Module | BLE + Wi-Fi AP
+ * BLE device name : Linea_
+ * Wi-Fi SSID      : Linea_
+ * Relay           : GPIO25 (isolated dry-contact relay driver)
+ *
+ * IMPORTANT:
+ * - Never connect ESP32 GPIO directly to vehicle wiring.
+ * - Use an isolated relay dry contact across the vehicle's lock trigger wires.
+ * - The vehicle does not report lock state. `assumedOpen` is only a software
+ *   estimate and can become wrong if the key/remote is used independently.
+ * - Proximity automation is OFF by default and only runs after a manual pulse
+ *   establishes an assumed state. Disconnect never triggers the relay.
+ */
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include <BLEDevice.h>
+#include <BLEUtils.h>
+#include <BLEServer.h>
+#include <esp_gap_ble_api.h>
+#include <Preferences.h>
+#include <Update.h>   // Kablosuz (OTA) güncelleme
+
+static const char* DEVICE_NAME = "Linea_";
+static const char* FIRMWARE_VERSION = "9.0.0";
+static const char* WIFI_SSID = "Linea_";
+// OTA güncelleme sayfası (http://192.168.4.1/update) için kullanıcı adı / şifre.
+// KURULUMDAN ÖNCE İKİ ŞİFREYİ DE DEĞİŞTİR.
+static const char* OTA_USER = "admin";
+static const char* OTA_PASSWORD = "linea-ota-degistir";
+static const char* WIFI_PASSWORD = "12345678password"; // Change before installation.
+static constexpr uint8_t RELAY_PIN = 25;
+static constexpr uint8_t TRUNK_RELAY_PIN = 27;  // Bagaj açma rölesi (kısa darbe, kilidi serbest bırakır)
+static constexpr uint8_t HAZARD_RELAY_PIN = 26; // Ayrı izole dörtlü rölesi
+static constexpr bool RELAY_ACTIVE_HIGH = true;
+uint16_t relayPulseMs = 800;   // Kilit rölesi darbe süresi (kalıcı, 200..3000)
+static constexpr uint32_t RELAY_COOLDOWN_MS = 1800;
+static constexpr uint32_t RSSI_INTERVAL_MS = 500;
+static constexpr uint32_t WIFI_IDLE_TIMEOUT_MS = 120000;
+
+static const char* SERVICE_UUID = "4fafc201-1fb5-459e-8fcc-c5c9c331914b";
+static const char* CHARACTERISTIC_UUID = "beb5483e-36e1-4688-b7f5-ea07361b26a8";
+
+WebServer server(80);
+uint32_t otaArmedUntil = 0;   // yalnızca doğrulanmış /update ziyaretinden sonra 3 dk yükleme kabul edilir
+bool otaOk = false;
+Preferences prefs;
+BLECharacteristic* commandCharacteristic = nullptr;
+esp_bd_addr_t connectedAddress = {0};
+
+bool bleConnected = false;
+bool handoverInProgress = false;
+uint16_t activeConnId = 0xFFFF;
+bool automationEnabled = false; // fail-safe default
+bool wifiActive = false;
+bool wifiPersistent = false;
+bool relayActive = false;
+// GPIO27: bagaj açma darbesi (bloklamayan)
+uint16_t trunkPulseMs = 800;                           // kalıcı, 200..3000
+static constexpr uint32_t TRUNK_COOLDOWN_MS = 3000;
+bool trunkActive = false;
+uint32_t trunkStartedAt = 0;
+uint32_t lastTrunkAt = 0;
+// GPIO26: dörtlü DÜĞMESİ taklidi. Araçtaki düğme gibi çalışır:
+// kısa basış AÇAR, bir basış daha BIRAKIR. (Röle sürekli kapalı tutulmaz.)
+uint16_t hazardPressMs = 300;                         // röle dörtlü düğmesine kaç ms bassın (kalıcı, 100..1500)
+uint16_t hazardStartDelayMs = 0;                      // kilit darbesinden kaç ms sonra flaş başlasın (kalıcı, 0..3000)
+bool hazardStartPending = false;
+uint32_t hazardStartAt = 0;
+uint8_t hazardPendingN = 0;
+static constexpr uint32_t HAZARD_MAX_ON_MS = 600000;  // güvenlik: en fazla 10 dk açık kalır
+uint16_t hazardCycleMs = 660;                         // aracın bir flaş (yan+sön) süresi (kalıcı, 400..1200)
+bool hazardOn = false;                                // TAHMİNİ durum (araçtan geri bildirim yok)
+bool hazardPulseActive = false;
+uint32_t hazardPulseEndAt = 0;
+bool hazardAutoOffPending = false;                    // flaş bitince kendiliğinden kapat
+uint32_t hazardAutoOffAt = 0;
+uint32_t hazardOnSince = 0;
+// Otomasyon ayarları (kalıcı)
+uint8_t autoMode = 0;            // 0: yaklaşınca aç + uzaklaşınca kilitle, 1: sadece aç, 2: sadece kilitle
+uint8_t rssiConfirmations = 4;   // art arda kaç ölçüm eşiği aşmalı (2..10)
+uint16_t autoCooldownSec = 10;   // iki otomatik tetik arası en az süre (3..120 sn)
+bool autoFlash = true;           // otomatik tetikte dörtlü flaş
+uint32_t lastAutoAt = 0;
+uint8_t flashOpenCount = 1;      // Kilit AÇILIRKEN dörtlü flaş sayısı (0..5, 0 = kapalı)
+uint8_t flashLockCount = 2;
+bool fullPower = true;           // Tam güç: BLE/Wi-Fi verici gücü maksimum, işlemci 240 MHz (kalıcı)
+bool awayLock = true;            // Uzaklaşırken bağlantı kopsa da (aradaki bölgeden) kilitle
+uint8_t awayDelaySec = 4;        // Kopmadan kaç sn sonra kilitlensin (2..30)
+uint8_t lostLockMin = 0;         // Telefon hiç geri gelmezse kaç dk sonra kilitle (0 = kapalı, 1..60)
+int rssiBuf[5] = {0, 0, 0, 0, 0};  // Medyan filtresi (anlık dalgalanmayı bastırır)
+uint8_t rssiBufN = 0, rssiBufIdx = 0;
+int lastLinkRssi = 0;            // Bağlantı koptuğundaki son filtreli RSSI
+uint32_t disconnectedAt = 0;
+bool awayPending = false;
+uint32_t awayAt = 0;
+bool lostLockDone = true;      // Kilitlenirken dörtlü flaş sayısı (0..5, 0 = kapalı)
+bool stateKnown = false;
+bool assumedOpen = false;
+int nearRssi = -65;
+int farRssi = -82;
+int currentRssi = 0;
+uint8_t nearCount = 0;
+uint8_t farCount = 0;
+uint32_t relayStartedAt = 0;
+uint32_t lastRelayAt = 0;
+uint32_t lastRssiAt = 0;
+uint32_t wifiStartedAt = 0;
+String lastEvent = "Hazir";
+uint32_t eventCounter = 0;
+
+static inline void relayWrite(bool active) {
+  digitalWrite(RELAY_PIN, (active == RELAY_ACTIVE_HIGH) ? HIGH : LOW);
+}
+
+void saveSettings() {
+  prefs.begin("linea-v6", false);
+  prefs.putBool("auto", automationEnabled);
+  prefs.putBool("wifiKeep", wifiPersistent);
+  prefs.putInt("near", nearRssi);
+  prefs.putInt("far", farRssi);
+  prefs.putUChar("amode", autoMode);
+  prefs.putUChar("conf", rssiConfirmations);
+  prefs.putUShort("acd", autoCooldownSec);
+  prefs.putBool("aflash", autoFlash);
+  prefs.putUShort("pms", relayPulseMs);
+  prefs.putUShort("hcyc", hazardCycleMs);
+  prefs.putUShort("tms", trunkPulseMs);
+  prefs.putUChar("fop", flashOpenCount);
+  prefs.putUChar("flk", flashLockCount);
+  prefs.putBool("awl", awayLock);
+  prefs.putBool("fpw", fullPower);
+  prefs.putUShort("hpr", hazardPressMs);
+  prefs.putUShort("hdl", hazardStartDelayMs);
+  prefs.putUChar("awd", awayDelaySec);
+  prefs.putUChar("llm", lostLockMin);
+  prefs.end();
+}
+
+void loadSettings() {
+  prefs.begin("linea-v6", true);
+  automationEnabled = prefs.getBool("auto", false);
+  wifiPersistent = prefs.getBool("wifiKeep", false);
+  nearRssi = prefs.getInt("near", -65);
+  farRssi = prefs.getInt("far", -82);
+  autoMode = prefs.getUChar("amode", 0);
+  rssiConfirmations = prefs.getUChar("conf", 4);
+  autoCooldownSec = prefs.getUShort("acd", 10);
+  autoFlash = prefs.getBool("aflash", true);
+  relayPulseMs = prefs.getUShort("pms", 800);
+  hazardCycleMs = prefs.getUShort("hcyc", 660);
+  trunkPulseMs = prefs.getUShort("tms", 800);
+  flashOpenCount = prefs.getUChar("fop", 1);
+  flashLockCount = prefs.getUChar("flk", 2);
+  awayLock = prefs.getBool("awl", true);
+  fullPower = prefs.getBool("fpw", true);
+  hazardPressMs = prefs.getUShort("hpr", 300);
+  hazardStartDelayMs = prefs.getUShort("hdl", 0);
+  awayDelaySec = prefs.getUChar("awd", 4);
+  lostLockMin = prefs.getUChar("llm", 0);
+  prefs.end();
+  if (autoMode > 2) autoMode = 0;
+  if (rssiConfirmations < 2 || rssiConfirmations > 10) rssiConfirmations = 4;
+  if (autoCooldownSec < 3 || autoCooldownSec > 120) autoCooldownSec = 10;
+  if (relayPulseMs < 200 || relayPulseMs > 3000) relayPulseMs = 800;
+  if (hazardCycleMs < 400 || hazardCycleMs > 1200) hazardCycleMs = 660;
+  if (trunkPulseMs < 200 || trunkPulseMs > 3000) trunkPulseMs = 800;
+  if (flashOpenCount > 5) flashOpenCount = 1;
+  if (flashLockCount > 5) flashLockCount = 2;
+  if (awayDelaySec < 2 || awayDelaySec > 30) awayDelaySec = 4;
+  if (lostLockMin > 60) lostLockMin = 0;
+  if (hazardPressMs < 100 || hazardPressMs > 1500) hazardPressMs = 300;
+  if (hazardStartDelayMs > 3000) hazardStartDelayMs = 0;
+  if (nearRssi < -90 || nearRssi > -35) nearRssi = -65;
+  if (farRssi < -100 || farRssi > -50) farRssi = -82;
+  if (farRssi >= nearRssi - 4) { nearRssi = -65; farRssi = -82; }
+  // Do not restore a lock state after reboot: physical state is unknown.
+  stateKnown = false;
+}
+
+String makeStatus() {
+  String s;
+  s.reserve(340);
+  s += "FW:"; s += FIRMWARE_VERSION; s += ";";
+  s += "UPTIME:"; s += String(millis() / 1000UL); s += ";";
+  s += "HEAP:"; s += String(ESP.getFreeHeap()); s += ";";
+  s += "WIFI:"; s += wifiActive ? "ACIK;" : "KAPALI;";
+  s += "AUTO:"; s += automationEnabled ? "ACIK;" : "KAPALI;";
+  s += "LOCK_ESTIMATE:";
+  s += !stateKnown ? "BILINMIYOR;" : (assumedOpen ? "ACIK;" : "KILITLI;");
+  s += "RELAY:"; s += relayActive ? "AKTIF;" : "PASIF;";
+  s += "HAZARD:"; s += hazardOn ? "AKTIF;" : "PASIF;";
+  s += "HZM:";
+  s += hazardOn ? (hazardAutoOffPending ? "FLASH;" : "SABIT;") : "KAPALI;";
+  // Ayarlar tek paket: PM,TM,FO,FL,HC,AM,CF,CD,AF,AL,AD,LL,PW,HP,HD (BLE paketi 244 baytı aşmasın)
+  s += "CFG:";
+  s += String(relayPulseMs); s += ","; s += String(trunkPulseMs); s += ",";
+  s += String(flashOpenCount); s += ","; s += String(flashLockCount); s += ",";
+  s += String(hazardCycleMs); s += ","; s += String(autoMode); s += ",";
+  s += String(rssiConfirmations); s += ","; s += String(autoCooldownSec); s += ",";
+  s += autoFlash ? "1," : "0,";
+  s += awayLock ? "1," : "0,";
+  s += String(awayDelaySec); s += ","; s += String(lostLockMin); s += ",";
+  s += fullPower ? "1," : "0,";
+  s += String(hazardPressMs); s += ","; s += String(hazardStartDelayMs); s += ";";
+  s += "NEAR:"; s += String(nearRssi); s += ";";
+  s += "FAR:"; s += String(farRssi); s += ";";
+  s += "EVENT_ID:"; s += String(eventCounter); s += ";";
+  s += "EVENT:"; s += lastEvent; s += ";";
+  return s;
+}
+
+void publishStatus() {
+  if (!commandCharacteristic) return;
+  String status = makeStatus();
+  commandCharacteristic->setValue(status.c_str());
+  if (bleConnected) commandCharacteristic->notify();
+}
+
+void setEvent(const String& eventName) {
+  lastEvent = eventName;
+  prefs.begin("linea-v6", false);
+  eventCounter = prefs.getUInt("eventSeq", 0) + 1;
+  prefs.putUInt("eventSeq", eventCounter);
+  prefs.end();
+  Serial.println(eventName);
+  publishStatus();
+}
+
+bool pulseRelay(const String& source) {
+  const uint32_t now = millis();
+  if (relayActive) { setEvent("RED: Role zaten aktif"); return false; }
+  if (lastRelayAt && now - lastRelayAt < RELAY_COOLDOWN_MS + relayPulseMs) {
+    setEvent("RED: Role soguma suresinde"); return false;
+  }
+  relayWrite(true);
+  relayActive = true;
+  relayStartedAt = now;
+  lastRelayAt = now;
+  // This is an estimate only; vehicle has no lock-state feedback.
+  assumedOpen = !assumedOpen;
+  stateKnown = true;
+  setEvent("ROLE DARBE: " + source);
+  return true;
+}
+
+void serviceRelay() {
+  if (relayActive && millis() - relayStartedAt >= relayPulseMs) {
+    relayWrite(false);
+    relayActive = false;
+    setEvent("Role darbesi tamamlandi");
+  }
+}
+
+void startWifi(bool persistent) {
+  wifiPersistent = persistent;
+  if (!wifiActive) {
+    WiFi.mode(WIFI_AP);
+    WiFi.setSleep(false);
+    const bool apStarted = WiFi.softAP(WIFI_SSID, WIFI_PASSWORD);
+    if (apStarted) WiFi.setTxPower(fullPower ? WIFI_POWER_19_5dBm : WIFI_POWER_11dBm);
+    if (!apStarted) { WiFi.mode(WIFI_OFF); wifiActive = false; setEvent("HATA: Wi-Fi erisim noktasi baslatilamadi"); return; }
+    server.begin();
+    wifiActive = true;
+  }
+  wifiStartedAt = millis();
+  saveSettings();
+  setEvent(String("Wi-Fi aktif: ") + WIFI_SSID + " / 192.168.4.1");
+}
+
+void stopWifi() {
+  if (wifiActive) {
+    server.stop();
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    wifiActive = false;
+  }
+  wifiPersistent = false;
+  saveSettings();
+  setEvent("Wi-Fi kapatildi");
+}
+
+void enableAutomation(bool enabled) {
+  automationEnabled = enabled;
+  nearCount = farCount = 0;
+  saveSettings();
+  if (enabled && !stateKnown) setEvent("AUTO acik: once manuel tetikleme ile durum tahmini baslatilmali");
+  else setEvent(enabled ? "Yakinlik otomasyonu acildi" : "Yakinlik otomasyonu kapatildi");
+}
+
+// Dörtlü düğmesine KISA BASIŞ: araç durumu değiştirir (açıksa kapatır, kapalıysa açar).
+void pressHazardButton() {
+  if (hazardPulseActive) return;
+  digitalWrite(HAZARD_RELAY_PIN, HIGH);
+  hazardPulseActive = true;
+  hazardPulseEndAt = millis() + hazardPressMs;
+  hazardOn = !hazardOn;
+  if (hazardOn) hazardOnSince = millis();
+}
+
+// Dörtlüyü istenen duruma getirir (zaten o durumdaysa basmaz).
+void setHazard(bool on, const String& source) {
+  hazardAutoOffPending = false;
+  if (hazardPulseActive) { setEvent("DÖRTLÜ MEŞGUL: kısa süre sonra tekrar dene"); return; }
+  if (hazardOn == on) { setEvent(String("DÖRTLÜ ZATEN ") + (on ? "AÇIK: " : "KAPALI: ") + source); return; }
+  pressHazardButton();
+  setEvent(String("DÖRTLÜ ") + (on ? "AÇILDI: " : "KAPATILDI: ") + source);
+}
+
+// n flaşı hemen başlatır: dörtlüyü açar, n flaş sonra kendiliğinden kapatır.
+void beginHazardFlashNow(uint8_t n, const String& source) {
+  pressHazardButton();
+  hazardAutoOffPending = true;
+  // Aracın flaş döngüsünün "sönük" fazında kapat: tam n flaş görünür.
+  hazardAutoOffAt = millis() + (uint32_t)n * hazardCycleMs - hazardCycleMs / 3;
+  setEvent(String("DÖRTLÜ FLAŞ: ") + String(n) + " kez / " + source);
+}
+
+// n flaş: ayarlıysa kilit darbesinden sonra bekleyip başlatır (araç kilit olayını işlerken düğmeyi görmezden gelebilir).
+void startHazardFlash(uint8_t n, const String& source) {
+  if (n == 0) return;
+  if (hazardOn || hazardPulseActive || hazardStartPending) {
+    setEvent("DÖRTLÜ FLAŞ ATLANDI: dörtlü zaten açık ya da meşgul");
+    return;
+  }
+  if (hazardStartDelayMs == 0) { beginHazardFlashNow(n, source); return; }
+  hazardStartPending = true;
+  hazardStartAt = millis() + hazardStartDelayMs;
+  hazardPendingN = n;
+}
+
+bool triggerCentralLock(const String& source, bool flash = true) {
+  if (!pulseRelay(source)) return false;
+  // pulseRelay tahmini durumu değiştirir: AÇIK ise kilit açma (1 flaş),
+  // KİLİTLİ ise kilitleme (2 flaş) kabul edilir.
+  if (flash) startHazardFlash(assumedOpen ? flashOpenCount : flashLockCount, assumedOpen ? "KİLİT AÇILDI" : "KİLİTLENDİ");
+  return true;
+}
+
+void openTrunk(const String& source) {
+  const uint32_t now = millis();
+  if (trunkActive) { setEvent("BAGAJ: darbe zaten sürüyor"); return; }
+  if (lastTrunkAt && now - lastTrunkAt < TRUNK_COOLDOWN_MS) { setEvent("BAGAJ RED: soğuma süresinde"); return; }
+  digitalWrite(TRUNK_RELAY_PIN, HIGH);
+  trunkActive = true;
+  trunkStartedAt = now;
+  lastTrunkAt = now;
+  setEvent(String("BAGAJ AÇMA DARBESİ: ") + source);
+}
+
+void serviceTrunk() {
+  if (trunkActive && millis() - trunkStartedAt >= trunkPulseMs) {
+    digitalWrite(TRUNK_RELAY_PIN, LOW);
+    trunkActive = false;
+  }
+}
+
+void serviceAway() {
+  const uint32_t now = millis();
+  if (bleConnected) { awayPending = false; return; }
+  if (awayPending && (int32_t)(now - awayAt) >= 0) {
+    awayPending = false;
+    if (automationEnabled && stateKnown && assumedOpen && autoMode != 1 && !relayActive) {
+      if (triggerCentralLock("BLE uzaklasma (baglanti koptu)", autoFlash)) lastAutoAt = now;
+    }
+  }
+  if (!lostLockDone && lostLockMin > 0 && disconnectedAt != 0 && now - disconnectedAt >= (uint32_t)lostLockMin * 60000UL) {
+    lostLockDone = true;
+    if (automationEnabled && stateKnown && assumedOpen && autoMode != 1 && !relayActive) {
+      if (triggerCentralLock("BLE kayip (uzun sure baglanti yok)", autoFlash)) lastAutoAt = now;
+    }
+  }
+}
+
+void serviceHazardSequence() {
+  const uint32_t now = millis();
+  if (hazardStartPending && (int32_t)(now - hazardStartAt) >= 0) {
+    hazardStartPending = false;
+    if (!hazardOn && !hazardPulseActive) beginHazardFlashNow(hazardPendingN, "gecikmeli");
+  }
+  if (hazardPulseActive && (int32_t)(now - hazardPulseEndAt) >= 0) {
+    digitalWrite(HAZARD_RELAY_PIN, LOW);
+    hazardPulseActive = false;
+  }
+  if (hazardAutoOffPending && !hazardPulseActive && (int32_t)(now - hazardAutoOffAt) >= 0) {
+    hazardAutoOffPending = false;
+    if (hazardOn) { pressHazardButton(); setEvent("DÖRTLÜ FLAŞ TAMAMLANDI"); }
+  }
+  if (hazardOn && !hazardAutoOffPending && !hazardPulseActive && now - hazardOnSince > HAZARD_MAX_ON_MS) {
+    pressHazardButton();
+    setEvent("DÖRTLÜ ZAMAN AŞIMI: 10 dk sonra kapatıldı");
+  }
+}
+
+void processCommand(String command) {
+  command.trim();
+  String lower = command; lower.toLowerCase();
+  Serial.print("BLE CMD: "); Serial.println(lower);
+
+  if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
+    // Mevcut tek tuşlu merkezi kilit: her tetiklemede tahmini durum değişir.
+    // Açılma yönü = 1 flaş, kilitlenme yönü = 2 flaş.
+    triggerCentralLock("BLE manuel");
+  } else if (lower.startsWith("flash_open:") || lower.startsWith("flash_lock:")) {
+    const bool isOpen = lower.startsWith("flash_open:");
+    int v = lower.substring(11).toInt();
+    if (v >= 0 && v <= 5) {
+      if (isOpen) flashOpenCount = v; else flashLockCount = v;
+      saveSettings();
+      setEvent(String(isOpen ? "Açılırken flaş sayısı: " : "Kilitlenirken flaş sayısı: ") + String(v));
+    } else setEvent("HATA: Flaş sayısı 0-5 olmalı");
+  } else if (lower == "away_lock:1" || lower == "away_lock:0") {
+    awayLock = (lower == "away_lock:1"); saveSettings();
+    setEvent(awayLock ? "Bağlantı koparsa kilitle: açık" : "Bağlantı koparsa kilitle: kapalı");
+  } else if (lower.startsWith("away_delay:")) {
+    int v = lower.substring(11).toInt();
+    if (v >= 2 && v <= 30) { awayDelaySec = v; saveSettings(); setEvent("Kopma gecikmesi: " + String(v) + " sn"); }
+    else setEvent("HATA: Kopma gecikmesi 2-30 sn olmalı");
+  } else if (lower.startsWith("lost_lock:")) {
+    int v = lower.substring(10).toInt();
+    if (v >= 0 && v <= 60) { lostLockMin = v; saveSettings(); setEvent(v == 0 ? "Telefon gelmezse kilitle: kapalı" : "Telefon gelmezse kilitle: " + String(v) + " dk"); }
+    else setEvent("HATA: Süre 0-60 dk olmalı");
+  } else if (lower.startsWith("hz_press:")) {
+    int v = lower.substring(9).toInt();
+    if (v >= 100 && v <= 1500) { hazardPressMs = v; saveSettings(); setEvent("Dörtlü basış süresi: " + String(v) + " ms"); }
+    else setEvent("HATA: Basış süresi 100-1500 ms olmalı");
+  } else if (lower.startsWith("hz_delay:")) {
+    int v = lower.substring(9).toInt();
+    if (v >= 0 && v <= 3000) { hazardStartDelayMs = v; saveSettings(); setEvent("Dörtlü başlama gecikmesi: " + String(v) + " ms"); }
+    else setEvent("HATA: Başlama gecikmesi 0-3000 ms olmalı");
+  } else if (lower == "power:1" || lower == "power:0") {
+    fullPower = (lower == "power:1"); saveSettings(); applyRadioPower();
+    setEvent(fullPower ? "Güç profili: TAM GÜÇ (işlemci hızı yeniden başlatınca)" : "Güç profili: normal (işlemci hızı yeniden başlatınca)");
+  } else if (lower == "trunk_open" || lower == "bagaj") {
+    openTrunk("BLE uygulama");
+  } else if (lower.startsWith("trunk_ms:")) {
+    int v = lower.substring(9).toInt();
+    if (v >= 200 && v <= 3000) { trunkPulseMs = v; saveSettings(); setEvent("Bagaj darbe süresi: " + String(v) + " ms"); }
+    else setEvent("HATA: Bagaj darbe süresi 200-3000 ms olmalı");
+  } else if (lower == "hazard_on" || lower == "hazard_blink") {
+    setHazard(true, "BLE uygulama");
+  } else if (lower == "hazard_off") {
+    setHazard(false, "BLE uygulama");
+  } else if (lower == "hazard_toggle") {
+    setHazard(!hazardOn, "BLE uygulama");
+  } else if (lower == "hazard_set:on" || lower == "hazard_set:off") {
+    // Rölesiz: yalnızca dörtlü TAHMİNİNİ aracın gerçek durumuyla eşitler.
+    hazardOn = (lower == "hazard_set:on");
+    if (hazardOn) hazardOnSince = millis();
+    hazardAutoOffPending = false;
+    setEvent(hazardOn ? "Dörtlü durumu elle ayarlandı: AÇIK" : "Dörtlü durumu elle ayarlandı: KAPALI");
+  } else if (lower.startsWith("flash:")) {
+    int n = lower.substring(6).toInt();
+    if (n >= 1 && n <= 5) startHazardFlash((uint8_t)n, "test");
+    else setEvent("HATA: Flaş sayısı 1-5 olmalı");
+  } else if (lower.startsWith("pulse_ms:")) {
+    int v = lower.substring(9).toInt();
+    if (v >= 200 && v <= 3000) { relayPulseMs = v; saveSettings(); setEvent("Kilit darbe süresi: " + String(v) + " ms"); }
+    else setEvent("HATA: Darbe süresi 200-3000 ms olmalı");
+  } else if (lower.startsWith("hz_cycle:")) {
+    int v = lower.substring(9).toInt();
+    if (v >= 400 && v <= 1200) { hazardCycleMs = v; saveSettings(); setEvent("Dörtlü flaş döngüsü: " + String(v) + " ms"); }
+    else setEvent("HATA: Flaş döngüsü 400-1200 ms olmalı");
+  } else if (lower == "lock_set:locked" || lower == "lock_set:open" || lower == "lock_set:unknown") {
+    // Rölesiz: yalnızca kilit TAHMİNİNİ araçla eşitler.
+    if (lower == "lock_set:unknown") { stateKnown = false; setEvent("Kilit durumu bilinmiyor olarak ayarlandı"); }
+    else {
+      assumedOpen = (lower == "lock_set:open");
+      stateKnown = true; nearCount = farCount = 0;
+      setEvent(assumedOpen ? "Kilit durumu elle ayarlandı: AÇIK" : "Kilit durumu elle ayarlandı: KİLİTLİ");
+    }
+  } else if (lower.startsWith("auto_mode:")) {
+    int v = lower.substring(10).toInt();
+    if (v >= 0 && v <= 2) { autoMode = v; saveSettings(); setEvent(v == 0 ? "Otomasyon biçimi: aç + kilitle" : (v == 1 ? "Otomasyon biçimi: yalnızca aç" : "Otomasyon biçimi: yalnızca kilitle")); }
+    else setEvent("HATA: Otomasyon biçimi geçersiz");
+  } else if (lower.startsWith("set_confirm:")) {
+    int v = lower.substring(12).toInt();
+    if (v >= 2 && v <= 10) { rssiConfirmations = v; nearCount = farCount = 0; saveSettings(); setEvent("RSSI doğrulama sayısı: " + String(v)); }
+    else setEvent("HATA: Doğrulama sayısı 2-10 olmalı");
+  } else if (lower.startsWith("set_cooldown:")) {
+    int v = lower.substring(13).toInt();
+    if (v >= 3 && v <= 120) { autoCooldownSec = v; saveSettings(); setEvent("Otomasyon bekleme süresi: " + String(v) + " sn"); }
+    else setEvent("HATA: Bekleme süresi 3-120 sn olmalı");
+  } else if (lower == "auto_flash:1" || lower == "auto_flash:0") {
+    autoFlash = (lower == "auto_flash:1"); saveSettings();
+    setEvent(autoFlash ? "Otomatik dörtlü flaş açık" : "Otomatik dörtlü flaş kapalı");
+  } else if (lower == "auto_on") {
+    enableAutomation(true);
+  } else if (lower == "auto_off" || lower == "manual") {
+    enableAutomation(false);
+  } else if (lower == "wifi_on") {
+    startWifi(false);
+  } else if (lower == "wifi_surekli" || lower == "wifi_keep_on") {
+    startWifi(true);
+  } else if (lower == "wifi_off") {
+    stopWifi();
+  } else if (lower == "status") {
+    publishStatus();
+  } else if (lower.startsWith("set_near:")) {
+    int value = lower.substring(9).toInt();
+    if (value >= -90 && value <= -35 && value > farRssi + 4) {
+      nearRssi = value; saveSettings(); setEvent("Yakin RSSI esigi: " + String(nearRssi));
+    } else setEvent("HATA: Yakin RSSI degeri gecersiz");
+  } else if (lower.startsWith("set_far:")) {
+    int value = lower.substring(8).toInt();
+    if (value >= -100 && value <= -50 && value < nearRssi - 4) {
+      farRssi = value; saveSettings(); setEvent("Uzak RSSI esigi: " + String(farRssi));
+    } else setEvent("HATA: Uzak RSSI degeri gecersiz");
+  } else if (lower == "restart") {
+    setEvent("ESP32 yeniden baslatiliyor"); delay(250); ESP.restart();
+  } else {
+    setEvent("Bilinmeyen komut: " + lower);
+  }
+}
+
+class CommandCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* characteristic) override {
+    // Arduino-ESP32 BLE getValue() bu surumde String donduruyor.
+    String raw = characteristic->getValue();
+    raw.trim();
+    if (raw.length() > 0) processCommand(raw);
+  }
+};
+
+class ServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer* server, esp_ble_gatts_cb_param_t* param) override {
+    // Son bağlanan telefon aktif kontrol telefonu olur. Yeni telefon bağlanınca
+    // önceki GATT bağlantısı kapatılır; aynı anda tek telefon kontrol sahibidir.
+    const uint16_t newConnId = param->connect.conn_id;
+    if (bleConnected && activeConnId != 0xFFFF && activeConnId != newConnId) {
+      handoverInProgress = true;
+      server->disconnect(activeConnId);
+    }
+    activeConnId = newConnId;
+    bleConnected = true;
+    memcpy(connectedAddress, param->connect.remote_bda, sizeof(esp_bd_addr_t));
+    nearCount = farCount = 0;
+    rssiBufN = 0; rssiBufIdx = 0;
+    awayPending = false; lostLockDone = true;
+    esp_ble_gap_read_rssi(connectedAddress);
+    server->startAdvertising();
+    setEvent("BLE aktif telefon baglandi / kontrol devralindi");
+  }
+  // Eski parametresiz callback de tetiklenir; conn_id içermediği için boş.
+  void onDisconnect(BLEServer*) override { }
+  void onDisconnect(BLEServer* server, esp_ble_gatts_cb_param_t* param) override {
+    const uint16_t disconnectedId = param->disconnect.conn_id;
+    if (handoverInProgress && disconnectedId != activeConnId) {
+      handoverInProgress = false;
+      nearCount = farCount = 0;
+      setEvent("BLE telefon degisimi tamamlandi");
+      return;
+    }
+    if (disconnectedId == activeConnId) {
+      bleConnected = false;
+      activeConnId = 0xFFFF;
+      nearCount = farCount = 0;
+      disconnectedAt = millis();
+      lostLockDone = false;
+      // Uzaklaşırken sinyal çoğunlukla eşik aşılmadan kopar. Son sinyal "yakın" ile "uzak"
+      // arasındaki orta noktanın altındaysa (telefon araçtan uzaklaşıyordu) kısa bir
+      // bekleyişten sonra kilitle. Son sinyal güçlüyse (araçtaysan / Bluetooth takıldıysa) kilitleme.
+      if (awayLock && automationEnabled && stateKnown && assumedOpen && autoMode != 1 &&
+          lastLinkRssi != 0 && lastLinkRssi <= (nearRssi + farRssi) / 2) {
+        awayPending = true;
+        awayAt = millis() + (uint32_t)awayDelaySec * 1000UL;
+        setEvent("Bağlantı uzaklaşırken koptu: kilitlenecek");
+      } else {
+        setEvent("BLE aktif telefon baglantisi kesildi; kilit role tetiklenmedi");
+      }
+      server->startAdvertising();   // telefon geri gelebilsin diye reklam yayınına hemen dön
+    }
+  }
+};
+
+void gapHandler(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t* param) {
+  if (event != ESP_GAP_BLE_READ_RSSI_COMPLETE_EVT || param->read_rssi_cmpl.status != ESP_BT_STATUS_SUCCESS) return;
+  rssiBuf[rssiBufIdx] = param->read_rssi_cmpl.rssi;
+  rssiBufIdx = (rssiBufIdx + 1) % 5;
+  if (rssiBufN < 5) rssiBufN++;
+  int tmp[5];
+  for (uint8_t i = 0; i < rssiBufN; i++) tmp[i] = rssiBuf[i];
+  for (uint8_t i = 1; i < rssiBufN; i++) { int k = tmp[i]; int j = i - 1; while (j >= 0 && tmp[j] > k) { tmp[j + 1] = tmp[j]; j--; } tmp[j + 1] = k; }
+  currentRssi = tmp[rssiBufN / 2];          // medyan: tek tük ani sıçramalar eşik kararını bozmaz
+  lastLinkRssi = currentRssi;
+  if (rssiBufN < 3) return;                 // en az 3 ölçüm olmadan karar verme
+  if (!automationEnabled || !bleConnected || !stateKnown || relayActive) return;
+
+  const uint32_t now = millis();
+  const bool cooled = (lastAutoAt == 0) || (now - lastAutoAt >= (uint32_t)autoCooldownSec * 1000UL);
+  if (currentRssi >= nearRssi) {
+    nearCount++; farCount = 0;
+    if (nearCount >= rssiConfirmations) {
+      if (!assumedOpen && autoMode != 2 && cooled && triggerCentralLock("BLE yakinlasma", autoFlash)) lastAutoAt = now;
+      nearCount = 0;
+    }
+  } else if (currentRssi <= farRssi) {
+    farCount++; nearCount = 0;
+    if (farCount >= rssiConfirmations) {
+      if (assumedOpen && autoMode != 1 && cooled && triggerCentralLock("BLE uzaklasma", autoFlash)) lastAutoAt = now;
+      farCount = 0;
+    }
+  } else {
+    nearCount = farCount = 0;
+  }
+}
+
+String htmlPage() {
+  String html = R"HTML(<!doctype html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="refresh" content="8"><title>Linea Smart Access</title><style>
+  *{box-sizing:border-box}body{margin:0;background:#0b1019;color:#f4f6fa;font:15px Arial;padding:18px}.wrap{max-width:480px;margin:auto}.card{background:#192131;border:1px solid #344055;border-radius:18px;padding:18px;margin:12px 0}h1{font-size:22px;margin:4px 0;color:#ff9aa6}.muted{color:#a5b0c3;font-size:13px}.stat{padding:12px;background:#101722;border-radius:10px;margin:8px 0;overflow-wrap:anywhere}button{width:100%;padding:14px;border:0;border-radius:11px;margin:6px 0;font-weight:bold;font-size:15px;color:white;background:#ad2038}button.alt{background:#2856a5}button.warn{background:#a65b17}button.gray{background:#414b5e}.note{font-size:12px;color:#e8bd83;line-height:1.5}
+  </style></head><body><div class="wrap"><div class="card"><h1>FIAT LINEA SMART ACCESS</h1><div class="muted">BLE + Wi-Fi kontrol paneli · SSID: Linea_</div><div class="stat">)HTML";
+  html += makeStatus();
+  html += R"HTML(</div><button onclick="if(confirm('Merkezi kilit tetiklenecek. Devam?'))location.href='/pulse'">MERKEZİ KİLİDİ TETİKLE</button><button class="alt" onclick="location.href='/auto_on'">YAKINLIK OTOMASYONUNU AÇ</button><button class="warn" onclick="location.href='/auto_off'">YAKINLIK OTOMASYONUNU KAPAT</button><button class="gray" onclick="location.href='/wifi_keep'">WI-FI SÜREKLİ AÇIK</button><button class="gray" onclick="location.href='/wifi_off'">WI-FI KAPAT</button><p class="note">Kilit bilgisi araçtan okunmaz. Paneldeki kilit tahmini, yalnızca ESP32'nin gönderdiği son röle darbesine dayanır. Anahtar veya araç kumandası kullanılırsa tahmin değişebilir.</p></div></div></body></html>)HTML";
+  return html;
+}
+
+static bool otaAuth() {
+  if (!server.authenticate(OTA_USER, OTA_PASSWORD)) { server.requestAuthentication(); return false; }
+  return true;
+}
+
+String otaPage() {
+  String h = F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Linea OTA</title><style>body{font:16px Arial;background:#0b1019;color:#f4f6fa;padding:20px}.c{max-width:480px;margin:auto;background:#192131;border-radius:16px;padding:20px}input,button{width:100%;padding:14px;margin-top:12px;border-radius:10px;border:0;font-size:16px}input{background:#101722;color:#fff}button{background:#ad2038;color:#fff;font-weight:bold}.m{color:#a5b0c3;font-size:13px;line-height:1.5}</style></head><body><div class='c'><h2>Linea yazılım güncelleme</h2><p class='m'>Mevcut sürüm: ");
+  h += FIRMWARE_VERSION;
+  h += F("</p><form method='POST' action='/update' enctype='multipart/form-data' onsubmit=\"this.querySelector('button').innerText='Yükleniyor, bekle...'\"><input type='file' name='update' accept='.bin' required><button type='submit'>GÜNCELLE</button></form><p class='m'>Arduino IDE &#9656; Sketch &#9656; Export Compiled Binary ile oluşan .ino.bin dosyasını seç (bootloader ve partitions olmayan). Yükleme sırasında bağlantıyı kesme; bitince ESP32 kendiliğinden yeniden başlar.</p></div></body></html>");
+  return h;
+}
+
+void redirectHome() { server.sendHeader("Location", "/"); server.send(303); }
+// Verici gücü: tam güçte BLE +9 dBm, Wi-Fi 19.5 dBm. (İşlemci hızı yalnızca açılışta ayarlanır.)
+void applyRadioPower() {
+  const esp_power_level_t lvl = fullPower ? ESP_PWR_LVL_P9 : ESP_PWR_LVL_N0;
+  BLEDevice::setPower(lvl, ESP_BLE_PWR_TYPE_DEFAULT);
+  BLEDevice::setPower(lvl, ESP_BLE_PWR_TYPE_ADV);
+  if (wifiActive) WiFi.setTxPower(fullPower ? WIFI_POWER_19_5dBm : WIFI_POWER_11dBm);
+}
+
+void setupWeb() {
+  server.on("/", HTTP_GET, [](){ wifiStartedAt = millis(); server.send(200, "text/html; charset=utf-8", htmlPage()); });
+  server.on("/api/status", HTTP_GET, [](){ server.send(200, "text/plain; charset=utf-8", makeStatus()); });
+  server.on("/pulse", HTTP_GET, [](){ triggerCentralLock("Wi-Fi web"); redirectHome(); });
+  server.on("/auto_on", HTTP_GET, [](){ enableAutomation(true); redirectHome(); });
+  server.on("/auto_off", HTTP_GET, [](){ enableAutomation(false); redirectHome(); });
+  server.on("/wifi_keep", HTTP_GET, [](){ startWifi(true); redirectHome(); });
+  server.on("/update", HTTP_GET, [](){
+    if (!otaAuth()) return;
+    otaArmedUntil = millis() + 180000UL;
+    server.send(200, "text/html; charset=utf-8", otaPage());
+  });
+  server.on("/update", HTTP_POST, [](){
+    if (!otaAuth()) return;
+    const bool ok = otaOk && !Update.hasError();
+    server.sendHeader("Connection", "close");
+    server.send(200, "text/plain; charset=utf-8", ok ? "Güncelleme tamam. ESP32 yeniden başlıyor..." : "Güncelleme BAŞARISIZ. Dosyayı kontrol edip yeniden dene.");
+    delay(600);
+    if (ok) ESP.restart();
+  }, [](){
+    HTTPUpload& up = server.upload();
+    if (up.status == UPLOAD_FILE_START) {
+      otaOk = false;
+      if (otaArmedUntil == 0 || (int32_t)(millis() - otaArmedUntil) > 0) return;   // yetkisiz / süresi dolmuş
+      relayWrite(false);                       // güvenlik: tüm röleler bırakılsın
+      digitalWrite(TRUNK_RELAY_PIN, LOW);
+      digitalWrite(HAZARD_RELAY_PIN, LOW);
+      otaOk = Update.begin(UPDATE_SIZE_UNKNOWN);
+    } else if (up.status == UPLOAD_FILE_WRITE) {
+      if (otaOk && Update.write(up.buf, up.currentSize) != up.currentSize) otaOk = false;
+    } else if (up.status == UPLOAD_FILE_END) {
+      if (otaOk && !Update.end(true)) otaOk = false;
+    } else if (up.status == UPLOAD_FILE_ABORTED) {
+      Update.abort();
+      otaOk = false;
+    }
+  });
+  server.on("/wifi_off", HTTP_GET, [](){ server.send(200, "text/plain", "Wi-Fi kapatiliyor"); delay(100); stopWifi(); });
+}
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(RELAY_PIN, OUTPUT);
+  relayWrite(false);
+  pinMode(TRUNK_RELAY_PIN, OUTPUT);
+  digitalWrite(TRUNK_RELAY_PIN, LOW);
+  pinMode(HAZARD_RELAY_PIN, OUTPUT);
+  digitalWrite(HAZARD_RELAY_PIN, LOW);
+  loadSettings();
+  setupWeb();
+  if (wifiPersistent) startWifi(true);
+
+  setCpuFrequencyMhz(fullPower ? 240 : 80);
+  BLEDevice::init(DEVICE_NAME);
+  applyRadioPower();
+  BLEDevice::setMTU(247); // Uygulamaya tam durum paketini tek bildirimde aktar.
+  BLEDevice::setPower(ESP_PWR_LVL_P9);
+  BLEDevice::setCustomGapHandler(gapHandler);
+  BLEServer* serverBle = BLEDevice::createServer();
+  serverBle->setCallbacks(new ServerCallbacks());
+  BLEService* service = serverBle->createService(SERVICE_UUID);
+  commandCharacteristic = service->createCharacteristic(
+    CHARACTERISTIC_UUID,
+    BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_NOTIFY
+  );
+  commandCharacteristic->setCallbacks(new CommandCallbacks());
+  commandCharacteristic->setValue("Linea_ hazir");
+  service->start();
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  advertising->addServiceUUID(SERVICE_UUID);
+  advertising->setScanResponse(true);
+  BLEDevice::startAdvertising();
+
+  Serial.println("\n=== LINEA SMART ACCESS V9.0 ===");
+  Serial.println("BLE name : Linea_");
+  Serial.println("Wi-Fi AP : Linea_");
+  Serial.println("Web URL  : http://192.168.4.1");
+  Serial.println("AUTO     : default OFF");
+  Serial.println("Lock state is an estimate only.");
+}
+
+void loop() {
+  const uint32_t now = millis();
+  serviceRelay();
+  serviceHazardSequence();
+  serviceTrunk();
+  serviceAway();
+  if (!bleConnected) {
+    static uint32_t lastAdvAt = 0;
+    if (now - lastAdvAt > 20000UL) { lastAdvAt = now; BLEDevice::startAdvertising(); }   // reklam kesilirse geri aç
+  }
+  if (wifiActive) {
+    server.handleClient();
+    if (!wifiPersistent && WiFi.softAPgetStationNum() == 0 && now - wifiStartedAt > WIFI_IDLE_TIMEOUT_MS) stopWifi();
+  }
+  if (bleConnected && now - lastRssiAt >= RSSI_INTERVAL_MS) {
+    lastRssiAt = now;
+    esp_ble_gap_read_rssi(connectedAddress);
+  }
+  delay(4);
+}

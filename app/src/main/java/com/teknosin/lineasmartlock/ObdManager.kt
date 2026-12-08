@@ -1,12 +1,16 @@
 package com.teknosin.lineasmartlock
 
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothSocket
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.app.NotificationCompat
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -18,6 +22,11 @@ import java.util.UUID
  * ELM327 aynı anda tek uygulamaya bağlanır, bu yüzden Torque kapalı olmalı.
  */
 object ObdManager {
+    private const val TEMP_ALERT_C = 105
+    private const val TEMP_CHANNEL = "linea_engine_temp"
+    private const val TEMP_CHANNEL_SILENT = "linea_engine_temp_silent"
+    private const val TEMP_NOTIFICATION_ID = 412
+
     class Data {
         @Volatile var connected = false      // ELM327'ye bağlı
         @Volatile var ecu = false            // araç beyni cevap veriyor (kontak/motor açık)
@@ -36,15 +45,26 @@ object ObdManager {
 
     val data = Data()
     @Volatile var onUpdate: (() -> Unit)? = null
+    @Volatile var lastGood: VehicleSnapshot? = null
+        private set
+    @Volatile var tripJournal: TripJournal? = null
+        private set
 
     private val SPP: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
     @Volatile private var running = false
     private var thread: Thread? = null
     private var appCtx: Context? = null
+    @Volatile private var temperatureAlertActive = false
+    @Volatile private var temperatureAlertNotified = false
 
+    @Synchronized
     fun start(ctx: Context) {
-        if (running) return
         appCtx = ctx.applicationContext
+        val p = prefs()
+        if (tripJournal == null) tripJournal = TripJournal(p)
+        lastGood = VehicleSnapshot.decode(p.getString("obdLastGood", null))
+        temperatureAlertActive = p.getBoolean("tempAlertActive", false)
+        if (running) return
         running = true
         thread = Thread { loop() }.apply { isDaemon = true; name = "obd-reader"; start() }
     }
@@ -52,6 +72,7 @@ object ObdManager {
     fun stop() {
         running = false
         thread?.interrupt()
+        tripJournal?.finish()
     }
 
     private fun prefs() = appCtx!!.getSharedPreferences("linea_access_pro", Context.MODE_PRIVATE)
@@ -64,7 +85,74 @@ object ObdManager {
     private fun setStatus(s: String, connected: Boolean = data.connected) {
         data.status = s
         data.connected = connected
+        checkTemperatureAlert()
         onUpdate?.invoke()
+    }
+
+    fun refreshTemperatureAlert() {
+        temperatureAlertNotified = false
+        checkTemperatureAlert()
+    }
+
+    private fun checkTemperatureAlert() {
+        val ctx = appCtx ?: return
+        val p = prefs()
+        val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (data.coolant in 0..99) {
+            temperatureAlertActive = false
+            temperatureAlertNotified = false
+            p.edit().putBoolean("tempAlertActive", false).apply()
+            nm.cancel(TEMP_NOTIFICATION_ID)
+            return
+        }
+        if (data.coolant >= TEMP_ALERT_C) {
+            temperatureAlertActive = true
+            p.edit().putBoolean("tempAlertActive", true).apply()
+        }
+        if (!temperatureAlertActive || temperatureAlertNotified || data.coolant !in TEMP_ALERT_C..200) return
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ctx.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        val muted = p.getBoolean("tempAlertMuted", false)
+        val channel = if (muted) TEMP_CHANNEL_SILENT else TEMP_CHANNEL
+        nm.createNotificationChannel(
+            NotificationChannel(TEMP_CHANNEL, "Motor sıcaklığı uyarıları", NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        nm.createNotificationChannel(
+            NotificationChannel(TEMP_CHANNEL_SILENT, "Motor sıcaklığı uyarıları · sessiz", NotificationManager.IMPORTANCE_LOW)
+        )
+        val intent = PendingIntent.getActivity(
+            ctx, TEMP_NOTIFICATION_ID, android.content.Intent(ctx, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(ctx, channel)
+            .setSmallIcon(R.drawable.ic_stat_linea)
+            .setContentTitle("Sıcaklık tehlikesi")
+            .setContentText("Motor soğutma suyu ${data.coolant}°C")
+            .setStyle(NotificationCompat.BigTextStyle().bigText("Motor soğutma suyu ${data.coolant}°C. Güvenli bir yerde durup aracı kontrol edin."))
+            .setContentIntent(intent)
+            .setAutoCancel(true)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .build()
+        nm.cancel(TEMP_NOTIFICATION_ID)
+        nm.notify(TEMP_NOTIFICATION_ID, notification)
+        temperatureAlertNotified = true
+    }
+
+    private fun captureLastGood() {
+        if (!data.ecu) return
+        val previous = lastGood
+        val snapshot = VehicleSnapshot(
+            System.currentTimeMillis(),
+            data.speed.takeIf { it >= 0 } ?: previous?.speed ?: -1,
+            data.rpm.takeIf { it >= 0 } ?: previous?.rpm ?: -1,
+            data.coolant.takeIf { it in 0..200 } ?: previous?.coolant ?: -999,
+            data.volt.takeIf { it in 5.0..20.0 } ?: previous?.volt ?: -1.0,
+            data.boost.takeIf { it.isFinite() } ?: previous?.boost ?: Double.NaN,
+            data.load.takeIf { it >= 0 } ?: previous?.load ?: -1,
+            data.fuel.takeIf { it in 0..100 } ?: previous?.fuel ?: -1
+        )
+        lastGood = snapshot
+        prefs().edit().putString("obdLastGood", snapshot.encode()).apply()
     }
 
     private fun resetValues() {
@@ -80,7 +168,7 @@ object ObdManager {
         while (running) {
             val p = prefs()
             val addr = p.getString("obdAddress", null)
-            if (!p.getBoolean("obdEnabled", false)) { setStatus("Kapalı", false); sleepMs(2500); continue }
+            if (!p.getBoolean("obdEnabled", false)) { tripJournal?.finish(); setStatus("Kapalı", false); sleepMs(2500); continue }
             if (addr == null) { setStatus("ELM327 seçilmedi", false); sleepMs(2500); continue }
             val adapter = (ctx.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
             if (adapter == null || !adapter.isEnabled) { setStatus("Telefon Bluetooth'u kapalı", false); sleepMs(5000); continue }
@@ -96,6 +184,7 @@ object ObdManager {
             } catch (_: Exception) {
             } finally {
                 try { socket?.close() } catch (_: Exception) {}
+                tripJournal?.finish()
                 resetValues()
             }
             if (running) { setStatus("ELM327 aranıyor… (araç yakında değil)", false); sleepMs(7000) }
@@ -189,6 +278,7 @@ object ObdManager {
                         cmd(inp, out, "ATSP$sp", 1500)
                         data.lastRaw = (data.lastRaw + " | ATSP$sp").takeLast(80)
                     }
+                    tripJournal?.sample(data)
                     sleepMs(2000)
                     continue
                 }
@@ -227,6 +317,8 @@ object ObdManager {
                         }
                     }
                 }
+                captureLastGood()
+                tripJournal?.sample(data)
                 setStatus("Canlı veri", true)
             }
         }

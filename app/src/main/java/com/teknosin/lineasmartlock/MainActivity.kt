@@ -2144,6 +2144,71 @@ class MainActivity : Activity() {
         gaugeCard.put(gaugeGrid, top = 4)
         c.put(gaugeCard, top = 12)
 
+        val dtcCard = card(16, 20)
+        dtcCard.put(tv("ECU arıza kodları", 16f, p.ink, fBold))
+        dtcCard.put(tv("Mode 03 kayıtlı · Mode 07 bekleyen · Mode 0A kalıcı arıza kodları. Kalıcı kodlar ECU destekliyorsa görünür.", 12f, p.muted), top = 4)
+        val dtcStatus = dtcCard.put(tv(ObdManager.troubleCodes.status, 12.5f, p.muted), top = 8)
+        val dtcBody = vcol()
+        fun renderDtc(result: ObdManager.TroubleCodes) {
+            dtcBody.removeAllViews()
+            val descriptions = mapOf(
+                "P0100" to "Hava akış ölçer devresi", "P0101" to "Hava akış ölçer aralık / performans",
+                "P0102" to "Hava akış ölçer düşük sinyal", "P0103" to "Hava akış ölçer yüksek sinyal",
+                "P0115" to "Motor soğutma suyu sıcaklık sensörü devresi", "P0116" to "Soğutma suyu sıcaklık aralık / performans",
+                "P0120" to "Gaz kelebeği konum sensörü devresi", "P0130" to "Oksijen sensörü devresi",
+                "P0171" to "Karışım fakir (Bank 1)", "P0172" to "Karışım zengin (Bank 1)",
+                "P0201" to "1. silindir enjektör devresi", "P0202" to "2. silindir enjektör devresi",
+                "P0203" to "3. silindir enjektör devresi", "P0204" to "4. silindir enjektör devresi",
+                "P0234" to "Turbo aşırı basınç", "P0299" to "Turbo düşük basınç",
+                "P0300" to "Rastgele / çoklu silindir teklemesi", "P0301" to "1. silindir teklemesi",
+                "P0302" to "2. silindir teklemesi", "P0303" to "3. silindir teklemesi",
+                "P0304" to "4. silindir teklemesi", "P0325" to "Vuruntu sensörü devresi",
+                "P0420" to "Katalizör verimi eşik altında", "P0440" to "EVAP yakıt buharı sistemi",
+                "P0500" to "Araç hız sensörü"
+            )
+            fun section(label: String, codes: List<String>) {
+                dtcBody.put(tv(label, 13f, p.ink, fBold), top = 10)
+                if (codes.isEmpty()) {
+                    dtcBody.put(tv("Kod dönmedi · ECU bu modu desteklemiyor olabilir veya kayıtlı kod yoktur.", 12f, p.faint), top = 4)
+                } else codes.forEach { code ->
+                    val row = vcol().apply { setPadding(dp(10), dp(8), dp(10), dp(8)); background = rounded(p.surface2, 12) }
+                    row.put(tv(code, 14f, p.accent, fBold))
+                    row.put(tv(descriptions[code] ?: "Standart OBD-II arıza kodu · ayrıntılı açıklama için üretici verisi gerekir.", 12f, p.muted), top = 2)
+                    dtcBody.put(row, top = 5)
+                }
+            }
+            section("Kayıtlı arızalar · Mode 03", result.stored)
+            section("Bekleyen arızalar · Mode 07", result.pending)
+            section("Kalıcı arızalar · Mode 0A", result.permanent)
+            dtcStatus.text = result.status
+        }
+        renderDtc(ObdManager.troubleCodes)
+        dtcCard.put(dtcBody, top = 4)
+        val dtcActions = hrow()
+        dtcActions.put(button("Arıza kodlarını oku", BtnStyle.PRIMARY, h = 44) {
+            dtcStatus.text = "ECU'dan arıza kodları okunuyor…"
+            ObdManager.readTroubleCodes { result -> runOnUiThread { renderDtc(result) } }
+        }, w = 0, weight = 1f, right = 5)
+        dtcActions.put(button("Kodları temizle", BtnStyle.DANGER, h = 44) {
+            AlertDialog.Builder(this)
+                .setTitle("ECU arıza kodları temizlensin mi?")
+                .setMessage("Mode 04 kayıtlı emisyon arızalarını ve ilişkili freeze-frame verisini silebilir. Önce kodları ve nedenini kaydet. Bu işlem arızayı onarmaz.")
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Temizle") { _, _ ->
+                    dtcStatus.text = "ECU temizleme komutu gönderiliyor…"
+                    ObdManager.clearTroubleCodes { message ->
+                        runOnUiThread {
+                            toast(message)
+                            dtcStatus.text = message
+                            ObdManager.readTroubleCodes { result -> runOnUiThread { renderDtc(result) } }
+                        }
+                    }
+                }
+                .show()
+        }, w = 0, weight = 1f, left = 5)
+        dtcCard.put(dtcActions, top = 12)
+        c.put(dtcCard, top = 12)
+
         val note = card(16, 20)
         note.put(tv("Ölçüm notları", 15f, p.ink, fBold))
         val noteText = note.put(tv("ECU verisi bekleniyor.", 12.5f, p.muted), top = 5)

@@ -46,6 +46,8 @@ g = g.replace("versionCode 32", "versionCode 33").replace("versionName '13.1.0-o
 gradle.write_text(g, encoding="utf-8")
 
 m = manifest.read_text(encoding="utf-8")
+if "android.permission.REQUEST_INSTALL_PACKAGES" not in m:
+    m = m.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application', 1)
 provider = '''
         <provider
             android:name="androidx.core.content.FileProvider"

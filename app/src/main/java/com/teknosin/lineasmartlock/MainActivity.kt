@@ -2035,8 +2035,8 @@ class MainActivity : Activity() {
             statusLine.text = d.status
             statusLine.setTextColor(if (d.ecu) p.ok else p.muted)
             enabledToggle.setOn(prefs.getBoolean("obdEnabled", false))
-            rpm.text = if (d.rpm >= 0) "%,d".format(Locale.getDefault(), d.rpm) else "—"
-            speed.text = if (d.speed >= 0) d.speed.toString() else "—"
+            rpm.first.text = if (d.rpm >= 0) "%,d".format(Locale.getDefault(), d.rpm) else "—"
+            speed.first.text = if (d.speed >= 0) d.speed.toString() else "—"
             boost.first.text = if (d.boost.isFinite()) String.format(Locale.getDefault(), "%+.2f", d.boost) else "—"
             coolant.first.text = if (d.coolant > -100) d.coolant.toString() else "—"
             intake.first.text = if (d.intake > -100) d.intake.toString() else "—"

@@ -1283,7 +1283,14 @@ class MainActivity : Activity() {
 
         // Araç görseli
         val hero = FrameLayout(this).apply { background = rounded(p.surface, 34); clipToOutline = true }
-        hero.addView(Linea3DView(this), FrameLayout.LayoutParams(MATCH, MATCH))
+        hero.addView(
+            ImageView(this).apply {
+                setImageResource(R.drawable.linea_hero)
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                contentDescription = "Kırmızı Fiat Linea"
+            },
+            FrameLayout.LayoutParams(MATCH, MATCH)
+        )
         hero.addView(
             View(this).apply {
                 background = GradientDrawable(

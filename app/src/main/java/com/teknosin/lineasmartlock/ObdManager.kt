@@ -40,6 +40,15 @@ object ObdManager {
         @Volatile var throttle = -1
         @Volatile var volt = -1.0
         @Volatile var boost = Double.NaN     // turbo basıncı, bar (emme manifoldu - atmosfer)
+        @Volatile var map = -1               // emme manifoldu mutlak basıncı, kPa
+        @Volatile var maf = Double.NaN       // hava debisi, g/s
+        @Volatile var timing = Double.NaN    // ateşleme avansı, derece
+        @Volatile var oilTemp = -999         // motor yağı sıcaklığı, °C
+        @Volatile var ambient = -999         // dış hava sıcaklığı, °C
+        @Volatile var fuelPressure = -1      // yakıt basıncı, kPa (PID 0A)
+        @Volatile var shortFuelTrim = Double.NaN
+        @Volatile var longFuelTrim = Double.NaN
+        @Volatile var supportedPids: Set<Int> = emptySet()
         @Volatile var lastRaw = ""           // son ham cevap (sorun giderme)
     }
 
@@ -159,6 +168,9 @@ object ObdManager {
         data.speed = -1; data.rpm = -1; data.coolant = -999; data.intake = -999
         data.load = -1; data.fuel = -1; data.throttle = -1; data.volt = -1.0
         data.boost = Double.NaN
+        data.map = -1; data.maf = Double.NaN; data.timing = Double.NaN
+        data.oilTemp = -999; data.ambient = -999; data.fuelPressure = -1
+        data.shortFuelTrim = Double.NaN; data.longFuelTrim = Double.NaN
         data.ecu = false
     }
 
@@ -238,6 +250,22 @@ object ObdManager {
         return arr
     }
 
+    /** Mode 01 destek bitmap'ini çözer. Her bitmap sonraki 32 PID'nin destek durumunu taşır. */
+    private fun decodeSupportedPids(resp: String, base: Int): Set<Int>? {
+        val compact = resp.uppercase().replace(Regex("[^0-9A-F]"), "")
+        val marker = "41" + "%02X".format(base)
+        val at = compact.indexOf(marker)
+        if (at < 0 || compact.length < at + marker.length + 8) return null
+        val bytes = (0 until 4).map { i ->
+            compact.substring(at + marker.length + i * 2, at + marker.length + i * 2 + 2).toIntOrNull(16) ?: return null
+        }
+        val result = linkedSetOf<Int>()
+        for (bit in 0 until 32) {
+            if ((bytes[bit / 8] and (1 shl (7 - bit % 8))) != 0) result.add(base + bit + 1)
+        }
+        return result
+    }
+
     private fun session(socket: BluetoothSocket) {
         val inp = socket.inputStream
         val out = socket.outputStream
@@ -246,7 +274,14 @@ object ObdManager {
         cmd(inp, out, "ATZ", 3500)
         for (c in listOf("ATE0", "ATL0", "ATS0", "ATH0", "ATAT1", "ATSP0")) cmd(inp, out, c, 1500)
 
-        val rest = listOf("42", "04", "2F", "0F", "11")
+        // ECU'nun desteklediği standart PID aralıklarını keşfet.
+        val supported = linkedSetOf<Int>()
+        listOf(0x00, 0x20, 0x40, 0x60).forEach { base ->
+            val bitmap = decodeSupportedPids(cmd(inp, out, "01%02X".format(base), 2500), base)
+            if (bitmap != null) supported.addAll(bitmap)
+        }
+        data.supportedPids = supported.toSet()
+        val rest = listOf("42", "04", "2F", "0F", "11", "0B", "0A", "0E", "10", "06", "07", "46", "5C")
         val failCount = HashMap<String, Int>()
         val protos = listOf("0", "6", "7", "5")   // otomatik, CAN 11bit/500k, CAN 29bit/500k, KWP
         var protoTry = 0
@@ -291,7 +326,10 @@ object ObdManager {
                 if ((failCount["0B"] ?: 0) < 3) {
                     val mb = bytesFor(cmd(inp, out, "010B", 1500), "0B")
                     if (mb == null) failCount["0B"] = (failCount["0B"] ?: 0) + 1
-                    else data.boost = (mb[0] - baro) / 100.0
+                    else {
+                        data.map = mb[0]
+                        data.boost = (mb[0] - baro) / 100.0
+                    }
                 }
                 if (iter % 3 == 0) {
                     bytesFor(cmd(inp, out, "0105", 1500), "05")?.let { data.coolant = it[0] - 40 }
@@ -304,7 +342,8 @@ object ObdManager {
                 }
                 if (iter % 4 == 2) {
                     val pid = rest[(iter / 4) % rest.size]
-                    if ((failCount[pid] ?: 0) < 3) {
+                    val pidNumber = pid.toInt(16)
+                    if ((supported.isEmpty() || pidNumber in supported) && (failCount[pid] ?: 0) < 3) {
                         val b = bytesFor(cmd(inp, out, "01$pid", 1500), pid)
                         if (b == null) failCount[pid] = (failCount[pid] ?: 0) + 1
                         else when (pid) {
@@ -312,7 +351,15 @@ object ObdManager {
                             "04" -> data.load = b[0] * 100 / 255
                             "2F" -> data.fuel = b[0] * 100 / 255
                             "11" -> data.throttle = b[0] * 100 / 255
-                            "42" -> if (b.size >= 2 && data.volt < 0) data.volt = (b[0] * 256 + b[1]) / 1000.0
+                            "42" -> if (b.size >= 2) data.volt = (b[0] * 256 + b[1]) / 1000.0
+                            "0B" -> { data.map = b[0]; data.boost = (b[0] - baro) / 100.0 }
+                            "0A" -> data.fuelPressure = b[0] * 3
+                            "0E" -> data.timing = b[0] / 2.0 - 64.0
+                            "10" -> if (b.size >= 2) data.maf = (b[0] * 256 + b[1]) / 100.0
+                            "06" -> data.shortFuelTrim = (b[0] - 128) * 100.0 / 128.0
+                            "07" -> data.longFuelTrim = (b[0] - 128) * 100.0 / 128.0
+                            "46" -> data.ambient = b[0] - 40
+                            "5C" -> data.oilTemp = b[0] - 40
                             else -> {}
                         }
                     }

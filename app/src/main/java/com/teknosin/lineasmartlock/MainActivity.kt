@@ -2075,6 +2075,75 @@ class MainActivity : Activity() {
         val tempAlert = live.put(tv("", 13f, p.warn, fMed).apply { setLineSpacing(0f, 1.1f) }, top = 12)
         c.put(live, top = 12)
 
+        // Kullanıcının seçtiği göstergeler yalnızca canlı ECU ölçümünden beslenir.
+        data class GaugeSpec(
+            val id: String, val label: String, val unit: String,
+            val min: Double, val max: Double, val read: (ObdManager.Data) -> Double?
+        )
+        val gaugeSpecs = listOf(
+            GaugeSpec("rpm", "Motor devri", "rpm", 0.0, 7000.0) { it.rpm.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("speed", "Araç hızı", "km/h", 0.0, 240.0) { it.speed.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("boost", "Turbo basıncı", "bar", -1.0, 2.5) { it.boost.takeIf { v -> v.isFinite() } },
+            GaugeSpec("coolant", "Soğutma suyu", "°C", 40.0, 120.0) { it.coolant.takeIf { v -> v in 0..200 }?.toDouble() },
+            GaugeSpec("intake", "Emme havası", "°C", -20.0, 80.0) { it.intake.takeIf { v -> v > -100 }?.toDouble() },
+            GaugeSpec("load", "Motor yükü", "%", 0.0, 100.0) { it.load.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("throttle", "Gaz kelebeği", "%", 0.0, 100.0) { it.throttle.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("fuel", "Yakıt seviyesi", "%", 0.0, 100.0) { it.fuel.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("volt", "ECU voltajı", "V", 8.0, 16.0) { it.volt.takeIf { v -> v in 5.0..20.0 } },
+            GaugeSpec("map", "Manifold basıncı", "kPa", 0.0, 300.0) { it.map.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("maf", "Hava debisi", "g/s", 0.0, 200.0) { it.maf.takeIf { v -> v.isFinite() } },
+            GaugeSpec("timing", "Ateşleme avansı", "°", -20.0, 60.0) { it.timing.takeIf { v -> v.isFinite() } },
+            GaugeSpec("oilTemp", "Motor yağı", "°C", 40.0, 160.0) { it.oilTemp.takeIf { v -> v in 0..250 }?.toDouble() },
+            GaugeSpec("ambient", "Dış hava", "°C", -20.0, 60.0) { it.ambient.takeIf { v -> v > -100 }?.toDouble() },
+            GaugeSpec("fuelPressure", "Yakıt basıncı", "kPa", 0.0, 600.0) { it.fuelPressure.takeIf { v -> v >= 0 }?.toDouble() },
+            GaugeSpec("shortFuelTrim", "Kısa yakıt düzeltme", "%", -25.0, 25.0) { it.shortFuelTrim.takeIf { v -> v.isFinite() } },
+            GaugeSpec("longFuelTrim", "Uzun yakıt düzeltme", "%", -25.0, 25.0) { it.longFuelTrim.takeIf { v -> v.isFinite() } }
+        )
+        val gaugeCard = card(16, 20)
+        val gaugeHeader = hrow()
+        gaugeHeader.put(tv("Kişisel gösterge paneli", 16f, p.ink, fBold), w = 0, weight = 1f, right = 8)
+        gaugeHeader.put(button("Düzenle", h = 38) {
+            val saved = prefs.getStringSet("obdGauges", null) ?: setOf("rpm", "boost", "coolant")
+            val selected = saved.toMutableSet()
+            val labels = gaugeSpecs.map { "${it.label} · ${it.unit}" }.toTypedArray()
+            val checked = BooleanArray(gaugeSpecs.size) { gaugeSpecs[it].id in saved }
+            AlertDialog.Builder(this)
+                .setTitle("Gösterge ekle / kaldır")
+                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                    if (isChecked) selected.add(gaugeSpecs[which].id) else selected.remove(gaugeSpecs[which].id)
+                }
+                .setNegativeButton("Vazgeç", null)
+                .setPositiveButton("Kaydet") { _, _ ->
+                    prefs.edit().putStringSet("obdGauges", selected.toSet()).apply()
+                    showTab(4)
+                }
+                .show()
+        }, w = WRAP)
+        gaugeCard.put(gaugeHeader)
+        gaugeCard.put(tv("Yalnızca ECU'dan canlı okunan değerler çizilir. ECU desteklemiyorsa gösterge boş kalır; kayıtlı eski değer kullanılmaz.", 12f, p.muted), top = 5)
+        val gaugeGrid = vcol()
+        val gaugeBindings = mutableListOf<Pair<ObdGaugeView, GaugeSpec>>()
+        val selectedIds = prefs.getStringSet("obdGauges", null) ?: setOf("rpm", "boost", "coolant")
+        val selectedSpecs = gaugeSpecs.filter { it.id in selectedIds }
+        if (selectedSpecs.isEmpty()) {
+            gaugeGrid.put(tv("Henüz gösterge seçilmedi. Düzenle düğmesinden gösterge ekleyebilirsin.", 12.5f, p.faint), top = 10)
+        } else {
+            selectedSpecs.chunked(2).forEach { pair ->
+                val gaugeRow = hrow(Gravity.TOP)
+                pair.forEachIndexed { index, spec ->
+                    val tile = card(8, 16).apply { background = rounded(p.surface2, 16) }
+                    val gauge = ObdGaugeView(this, spec.label, spec.unit, spec.min, spec.max, p.accent, p.stroke, p.ink, p.muted)
+                    tile.put(gauge, h = dp(148))
+                    gaugeRow.put(tile, w = 0, weight = 1f, right = if (index == 0 && pair.size == 2) 5 else 0, left = if (index == 1) 5 else 0)
+                    gaugeBindings.add(gauge to spec)
+                }
+                if (pair.size == 1) gaugeRow.put(View(this), w = 0, weight = 1f, left = 5)
+                gaugeGrid.put(gaugeRow, top = 8)
+            }
+        }
+        gaugeCard.put(gaugeGrid, top = 4)
+        c.put(gaugeCard, top = 12)
+
         val note = card(16, 20)
         note.put(tv("Ölçüm notları", 15f, p.ink, fBold))
         val noteText = note.put(tv("ECU verisi bekleniyor.", 12.5f, p.muted), top = 5)
@@ -2083,6 +2152,7 @@ class MainActivity : Activity() {
 
         bind {
             val d = ObdManager.data
+            gaugeBindings.forEach { (view, spec) -> view.setReading(if (d.ecu) spec.read(d) else null) }
             val snapshot = ObdManager.lastGood
             val name = prefs.getString("obdName", null)
             deviceLine.text = if (name.isNullOrBlank()) "Cihaz seçilmedi" else name

@@ -1133,8 +1133,8 @@ class MainActivity : Activity() {
         }
         bar.put(logo, w = dp(38), h = dp(38))
         val names = vcol()
-        names.put(tv("Linea Smart Access", 16f, p.ink, fBold))
-        names.put(tv("Fiat Linea T-Jet", 12f, p.muted), top = 1)
+        names.put(tv("Fiat TJET", 16f, p.ink, fBold))
+        names.put(tv("Linea Smart Access", 12f, p.muted), top = 1)
         bar.put(names, w = 0, weight = 1f, left = 12)
         val connSlot = slot()
         bar.put(connSlot, w = WRAP)
@@ -1271,7 +1271,7 @@ class MainActivity : Activity() {
     // ───────────────────────── ANA SAYFA ─────────────────────────
     private fun screenHome() {
         val c = content
-        c.put(tv("Merhaba, T-Jet", 34f, p.ink, fBold), top = 6)
+        c.put(tv("Merhaba Eyüpcan,", 34f, p.ink, fBold), top = 6)
         val sub = c.put(tv("", 14f, p.muted), top = 2)
         bind {
             sub.text = when {
@@ -1498,6 +1498,10 @@ class MainActivity : Activity() {
             wifiT.setOn(st.wifi)
             wifi.value.text = if (st.wifi) "Açık" else "Kapalı"
         }
+        c.put(
+            tv("Creator: eyupcansoydan", 11f, p.faint).apply { gravity = Gravity.END },
+            top = 22
+        )
     }
 
     // ───────────────────────── RADAR ─────────────────────────

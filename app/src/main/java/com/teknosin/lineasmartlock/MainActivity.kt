@@ -1283,14 +1283,7 @@ class MainActivity : Activity() {
 
         // Araç görseli
         val hero = FrameLayout(this).apply { background = rounded(p.surface, 34); clipToOutline = true }
-        hero.addView(
-            ImageView(this).apply {
-                setImageResource(R.drawable.linea_hero)
-                scaleType = ImageView.ScaleType.CENTER_CROP
-                contentDescription = "Kırmızı Fiat Linea"
-            },
-            FrameLayout.LayoutParams(MATCH, MATCH)
-        )
+        hero.addView(Linea3DView(this), FrameLayout.LayoutParams(MATCH, MATCH))
         hero.addView(
             View(this).apply {
                 background = GradientDrawable(
@@ -1311,10 +1304,23 @@ class MainActivity : Activity() {
             val r = st.liveRssi
             liveSlot.show(pill(if (r == 0) "Sinyal yok" else "$r dBm", if (r == 0) p.faint else if (levelFor(r) >= 3) p.ok else p.warn, onImage = true))
         }
+        val vehicleFlags = vcol().apply { gravity = Gravity.END }
+        hero.addView(
+            vehicleFlags,
+            FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.END).apply {
+                setMargins(0, dp(14), dp(14), 0)
+            }
+        )
+        bind {
+            vehicleFlags.removeAllViews()
+            vehicleFlags.put(pill(if (st.hazard) "Dörtlü açık" else "Dörtlü kapalı", if (st.hazard) p.warn else p.faint, onImage = true))
+            vehicleFlags.put(pill(if (st.wifi) "Wi-Fi açık" else "Wi-Fi kapalı", if (st.wifi) p.ok else p.faint, onImage = true), top = 5)
+            vehicleFlags.put(pill("Bagaj · durum bilinmiyor", p.faint, onImage = true), top = 5)
+        }
         val overlay = hrow(Gravity.BOTTOM).apply { setPadding(dp(18), dp(18), dp(18), dp(18)) }
         val names = vcol()
         names.put(tv("Fiat Linea", 26f, Color.WHITE, fBold))
-        names.put(tv("1.4 T-Jet · 150 HP · Emotion", 13f, Color.argb(210, 255, 255, 255)), top = 2)
+        names.put(tv("2009 Emotion · 1.4 T-Jet · 150 HP", 13f, Color.argb(210, 255, 255, 255)), top = 2)
         overlay.put(names, w = 0, weight = 1f)
         val lockSlot = slot()
         overlay.put(lockSlot, w = WRAP)
@@ -1365,17 +1371,32 @@ class MainActivity : Activity() {
             val vLoad = cell(g2, "Motor yükü %", false)
             oc.put(g1, top = 12)
             oc.put(g2, top = 12)
+            val tempAlert = oc.put(tv("", 13f, p.warn, fMed).apply { setLineSpacing(0f, 1.1f) }, top = 12)
             c.put(oc, top = 14)
             bind {
                 val d = if (demo) demoObd() else ObdManager.data
-                ost.text = d.status
+                val snapshot = if (demo) null else ObdManager.lastGood
+                ost.text = when {
+                    demo || d.ecu -> d.status
+                    snapshot != null -> "Son sağlıklı veri · ${agoText(snapshot.timestamp)}"
+                    else -> d.status
+                }
                 ost.setTextColor(if (d.connected && d.ecu) p.ok else p.muted)
-                vSpeed.text = if (d.speed >= 0) d.speed.toString() else "—"
-                vRpm.text = if (d.rpm >= 0) d.rpm.toString() else "—"
-                vTemp.text = if (d.coolant > -900) d.coolant.toString() else "—"
-                vVolt.text = if (d.volt > 0) String.format(Locale.getDefault(), "%.1f", d.volt) else "—"
-                vLoad.text = if (d.load >= 0) d.load.toString() else "—"
-                vBoost.text = if (!d.boost.isNaN()) String.format(Locale.getDefault(), "%.2f", d.boost) else "—"
+                val speed = d.speed.takeIf { it >= 0 } ?: snapshot?.speed ?: -1
+                val rpm = d.rpm.takeIf { it >= 0 } ?: snapshot?.rpm ?: -1
+                val coolant = d.coolant.takeIf { it in 0..200 } ?: snapshot?.coolant ?: -999
+                val volt = d.volt.takeIf { it in 5.0..20.0 } ?: snapshot?.volt ?: -1.0
+                val load = d.load.takeIf { it >= 0 } ?: snapshot?.load ?: -1
+                val boost = d.boost.takeIf { it.isFinite() } ?: snapshot?.boost ?: Double.NaN
+                vSpeed.text = if (speed >= 0) speed.toString() else "—"
+                vRpm.text = if (rpm >= 0) rpm.toString() else "—"
+                vTemp.text = if (coolant > -900) coolant.toString() else "—"
+                vVolt.text = if (volt > 0) String.format(Locale.getDefault(), "%.1f", volt) else "—"
+                vLoad.text = if (load >= 0) load.toString() else "—"
+                vBoost.text = if (!boost.isNaN()) String.format(Locale.getDefault(), "%.2f", boost) else "—"
+                tempAlert.visibility = if (coolant >= 105) View.VISIBLE else View.GONE
+                tempAlert.text = if (d.ecu && d.coolant >= 105) "SICAKLIK TEHLİKESİ · Motor suyu $coolant°C" else
+                    "Son ölçümde sıcaklık tehlikesi · Motor suyu $coolant°C (${agoText(snapshot?.timestamp ?: 0L)})"
             }
         }
 
@@ -1969,6 +1990,18 @@ class MainActivity : Activity() {
         val statusLine = connection.put(tv("", 13f, p.muted), top = 12)
         connection.put(button("ELM327 cihazını seç", BtnStyle.PRIMARY, h = 46) { pickElm() }, top = 12)
         connection.put(tv("ELM327 telefonda Bluetooth ile eşleştirilmiş olmalı. Torque gibi başka OBD uygulamalarını bağlantı sırasında kapat.", 12f, p.faint), top = 10)
+        val muteRow = hrow()
+        val muteCopy = vcol()
+        muteCopy.put(tv("Sıcaklık uyarılarını sessize al", 13.5f, p.ink, fMed))
+        muteCopy.put(tv("Uyarı görünür kalır, bildirim sesi kapanır", 12f, p.faint), top = 1)
+        muteRow.put(muteCopy, w = 0, weight = 1f, right = 8)
+        val muteToggle = toggle(prefs.getBoolean("tempAlertMuted", false), p.warn) { muted ->
+            prefs.edit().putBoolean("tempAlertMuted", muted).apply()
+            ObdManager.refreshTemperatureAlert()
+            true
+        }
+        muteRow.put(muteToggle, w = WRAP)
+        connection.put(muteRow, top = 14)
         c.put(connection, top = 16)
 
         val live = card(18, 22)
@@ -2028,6 +2061,7 @@ class MainActivity : Activity() {
         val volt = voltCard.put(tv("—", 25f, p.ink, fBold))
         voltCard.put(tv("Araç voltajı · V", 12f, p.muted, fMed), top = 2)
         live.put(voltCard, top = 8)
+        val tempAlert = live.put(tv("", 13f, p.warn, fMed).apply { setLineSpacing(0f, 1.1f) }, top = 12)
         c.put(live, top = 12)
 
         val note = card(16, 20)
@@ -2038,20 +2072,30 @@ class MainActivity : Activity() {
 
         bind {
             val d = ObdManager.data
+            val snapshot = ObdManager.lastGood
             val name = prefs.getString("obdName", null)
             deviceLine.text = if (name.isNullOrBlank()) "Cihaz seçilmedi" else name
-            statusLine.text = d.status
+            statusLine.text = if (!d.ecu && snapshot != null) "Son sağlıklı veri · ${agoText(snapshot.timestamp)}" else d.status
             statusLine.setTextColor(if (d.ecu) p.ok else p.muted)
             enabledToggle.setOn(prefs.getBoolean("obdEnabled", false))
-            rpm.first.text = if (d.rpm >= 0) "%,d".format(Locale.getDefault(), d.rpm) else "—"
-            speed.first.text = if (d.speed >= 0) d.speed.toString() else "—"
-            boost.first.text = if (d.boost.isFinite()) String.format(Locale.getDefault(), "%+.2f", d.boost) else "—"
-            coolant.first.text = if (d.coolant > -100) d.coolant.toString() else "—"
+            val rpmValue = d.rpm.takeIf { it >= 0 } ?: snapshot?.rpm ?: -1
+            val speedValue = d.speed.takeIf { it >= 0 } ?: snapshot?.speed ?: -1
+            val boostValue = d.boost.takeIf { it.isFinite() } ?: snapshot?.boost ?: Double.NaN
+            val coolantValue = d.coolant.takeIf { it in 0..200 } ?: snapshot?.coolant ?: -999
+            rpm.first.text = if (rpmValue >= 0) "%,d".format(Locale.getDefault(), rpmValue) else "—"
+            speed.first.text = if (speedValue >= 0) speedValue.toString() else "—"
+            boost.first.text = if (boostValue.isFinite()) String.format(Locale.getDefault(), "%+.2f", boostValue) else "—"
+            coolant.first.text = if (coolantValue > -100) coolantValue.toString() else "—"
             intake.first.text = if (d.intake > -100) d.intake.toString() else "—"
             load.first.text = if (d.load >= 0) d.load.toString() else "—"
             throttle.first.text = if (d.throttle >= 0) d.throttle.toString() else "—"
             fuel.first.text = if (d.fuel >= 0) d.fuel.toString() else "—"
-            volt.text = if (d.volt > 0) String.format(Locale.getDefault(), "%.2f", d.volt) else "—"
+            val voltValue = d.volt.takeIf { it in 5.0..20.0 } ?: snapshot?.volt ?: -1.0
+            volt.text = if (voltValue > 0) String.format(Locale.getDefault(), "%.2f", voltValue) else "—"
+            tempAlert.visibility = if (coolantValue >= 105) View.VISIBLE else View.GONE
+            tempAlert.text = if (d.ecu && d.coolant >= 105) "SICAKLIK TEHLİKESİ · Motor suyu $coolantValue°C" else
+                "Son ölçümde sıcaklık tehlikesi · Motor suyu $coolantValue°C (${agoText(snapshot?.timestamp ?: 0L)})"
+            muteToggle.setOn(prefs.getBoolean("tempAlertMuted", false))
             noteText.text = when {
                 !d.connected -> "ELM327 bağlantısı kurulmadı. Cihazı seçip bağlantıyı etkinleştir."
                 !d.ecu -> "ELM327 bağlı; ECU'dan geçerli motor verisi bekleniyor. Kontağı aç."
@@ -2321,6 +2365,57 @@ class MainActivity : Activity() {
     private fun screenActivity() {
         val c = content
         title("Aktivite", if (demo) "Demo oturumuna ait kayıtlar." else "ESP32 tarafından onaylanan işlemler ve bağlantı olayları.")
+
+        val tripsCard = card(16, 22)
+        tripsCard.put(tv("Sürüş günlüğü", 17f, p.ink, fBold))
+        val tripSummary = tripsCard.put(tv("", 13f, p.muted), top = 4)
+        val tripList = vcol()
+        tripsCard.put(tripList, top = 10)
+        c.put(tripsCard, top = 18)
+        bind {
+            val trips = if (demo) emptyList() else ObdManager.tripJournal?.entries.orEmpty()
+            val todayKey = SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date())
+            val today = trips.filter {
+                SimpleDateFormat("yyyyMMdd", Locale.getDefault()).format(Date(it.startedAt)) == todayKey
+            }
+            val liveTemp = if (!demo && ObdManager.data.ecu) ObdManager.data.coolant else -1
+            val maxTemp = today.mapNotNull { it.maxCoolant }.maxOrNull()
+            tripSummary.text = when {
+                demo -> "Sürüş kaydı demo modunda kapalı."
+                liveTemp >= 105 -> "Bugün normal değil: motor suyu şu anda $liveTemp°C."
+                today.isEmpty() -> "Bugün henüz sürüş kaydı yok. Kayıt, ELM327 hareket algıladığında başlar."
+                maxTemp != null && maxTemp >= 105 -> "Bugün normal değil: en yüksek motor suyu sıcaklığı $maxTemp°C."
+                today.any { it.averageVoltage != null && it.averageVoltage < 11.8 } ->
+                    "Akü voltajı düşük görünüyor; kayıtları ve akü durumunu kontrol et."
+                else -> "Bugün normal görünüyor · ${today.size} sürüş kaydedildi."
+            }
+            tripList.removeAllViews()
+            if (trips.isEmpty()) {
+                tripList.put(tv("Sürüşler, ELM327 verisiyle otomatik kaydedilir.", 12.5f, p.faint))
+            } else {
+                trips.take(10).forEachIndexed { index, trip ->
+                    if (index > 0) tripList.put(divider(), top = 8, bottom = 8)
+                    val startFmt = SimpleDateFormat("d MMM · HH:mm", Locale.forLanguageTag("tr-TR"))
+                    val endFmt = SimpleDateFormat("HH:mm", Locale.getDefault())
+                    val date = "${startFmt.format(Date(trip.startedAt))}–${endFmt.format(Date(trip.endedAt))}"
+                    val row = hrow(Gravity.TOP)
+                    val info = vcol()
+                    info.put(tv("$date · ${TripJournal.formatDuration(trip.durationSeconds)}", 13f, p.ink, fMed))
+                    val detail = buildString {
+                        append("${TripJournal.formatDecimal(trip.distanceKm, 2)} km · ort. ${trip.averageSpeed.roundToInt()} km/h · maks. ${trip.maxSpeed} km/h")
+                        trip.averageCoolant?.let { append(" · su ${it.roundToInt()}°C") }
+                        trip.averageVoltage?.let { append(" · ${TripJournal.formatDecimal(it)} V") }
+                        trip.averageBoost?.let { append(" · turbo ${TripJournal.formatDecimal(it, 2)} bar") }
+                        if (trip.fuelStartPercent != null && trip.fuelEndPercent != null) {
+                            append(" · yakıt %${trip.fuelStartPercent}→%${trip.fuelEndPercent}")
+                        }
+                    }
+                    info.put(tv(detail, 12f, p.muted).apply { setLineSpacing(0f, 1.1f) }, top = 3)
+                    row.put(info, w = 0, weight = 1f)
+                    tripList.put(row)
+                }
+            }
+        }
 
         fun stat(label: String, color: Int, v: () -> Int): LinearLayout {
             val s = card(14, 20)

@@ -1,8 +1,18 @@
 name: Android CI and Release
 
 on:
+  workflow_dispatch:
   push:
     branches: [ main ]
+    paths:
+      - 'app/**'
+      - 'gradle/wrapper/**'
+      - 'gradle/gradle-daemon-jvm.properties'
+      - 'gradle.properties'
+      - 'build.gradle'
+      - 'settings.gradle'
+      - 'gradlew'
+      - '.github/workflows/android-ci.yml'
 
 permissions:
   contents: write
@@ -18,21 +28,6 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-
-      - name: Prepare Android project
-        run: |
-          mkdir -p "$RUNNER_TEMP/android-project"
-          unzip -q LineaSmartLock_v13_1.zip \
-            'LineaSmartLock/app/*' \
-            'LineaSmartLock/gradle/wrapper/*' \
-            -d "$RUNNER_TEMP/android-project"
-          cp -R "$RUNNER_TEMP/android-project/LineaSmartLock/app" ./app
-          mkdir -p gradle/wrapper
-          cp "$RUNNER_TEMP/android-project/LineaSmartLock/gradle/wrapper/"* gradle/wrapper/
-          printf 'sdk.dir=%s\\n' "$ANDROID_HOME" > local.properties
-
-      - name: Integrate in-app updater
-        run: python3 .github/scripts/integrate-updater.py
 
       - name: Build APK
         run: bash gradlew assembleDebug

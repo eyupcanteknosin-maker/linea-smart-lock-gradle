@@ -661,7 +661,7 @@ class MainActivity : Activity() {
             val known = st.lock != LockEstimate.UNKNOWN
             l.add(HItem("Kilit durumu", known, if (known) lockText() else "Bilinmiyor: otomasyon çalışmaz, Ana sayfadan elle ayarla") { showTab(0) })
             l.add(HItem("Yakınlık otomasyonu", st.auto, if (st.auto) "Açık" else "Kapalı") { showTab(1) })
-            if (!st.ext) l.add(HItem("ESP32 yazılımı", false, "Eski (${st.firmware}): yeni ayarlar çalışmaz, güncelle") { showTab(4) })
+            if (!st.ext) l.add(HItem("ESP32 yazılımı", false, "Eski (${st.firmware}): yeni ayarlar çalışmaz, güncelle") { showTab(5) })
             else l.add(HItem("ESP32 yazılımı", true, st.firmware, null))
         }
         return l

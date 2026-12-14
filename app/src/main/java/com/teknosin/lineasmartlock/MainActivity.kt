@@ -351,6 +351,11 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 53) { toast(if (grantResults.all { it == PackageManager.PERMISSION_GRANTED }) "İzin verildi. Güncellemeyi tekrar başlat." else "Wi-Fi izni olmadan uygulamadan güncelleme yapılamaz."); return }
+        if (requestCode == 52) {
+            if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) pickElm()
+            else toast("OBDII cihazlarını listelemek için Bluetooth bağlantı izni gerekli.")
+            return
+        }
         if (requestCode == 51 && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) connectBle()
         else if (requestCode == 51) toast("BLE izinleri gerekli. Bildirim izni ayrıca verilebilir.")
     }
@@ -1072,19 +1077,53 @@ class MainActivity : Activity() {
 
     @SuppressLint("MissingPermission")
     private fun pickElm() {
-        if (!hasBlePermissions()) { ensurePermissions(); return }
-        val ad = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
-        val list = try { ad?.bondedDevices?.toList() ?: emptyList() } catch (_: Exception) { emptyList() }
-        if (list.isEmpty()) {
-            toast("Eşleşmiş cihaz yok. ELM327'yi önce telefonun Bluetooth ayarlarından eşleştir (PIN genelde 1234 ya da 0000).")
+        if (Build.VERSION.SDK_INT >= 31 &&
+            checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 52)
             return
         }
-        val names = list.map { (it.name ?: "Adsız") + "\n" + it.address }.toTypedArray()
+        val ad = (getSystemService(BLUETOOTH_SERVICE) as BluetoothManager).adapter
+        if (ad == null || !ad.isEnabled) {
+            AlertDialog.Builder(this)
+                .setTitle("Bluetooth kapalı")
+                .setMessage("OBDII adaptörünü seçmek için telefonun Bluetooth'unu aç.")
+                .setNegativeButton("Kapat", null)
+                .setPositiveButton("Bluetooth ayarları") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}
+                }
+                .show()
+            return
+        }
+        val list = try {
+            ad.bondedDevices?.toList()?.sortedByDescending { (it.name ?: "").contains("OBD", true) } ?: emptyList()
+        } catch (_: Exception) { emptyList() }
+        if (list.isEmpty()) {
+            AlertDialog.Builder(this)
+                .setTitle("Eşleştirilmiş cihaz bulunamadı")
+                .setMessage("Önce Android Bluetooth ayarlarından OBDII adaptörünü eşleştir (PIN genellikle 1234 veya 0000). Ardından buraya dönüp cihazı seç.")
+                .setNegativeButton("Kapat", null)
+                .setPositiveButton("Bluetooth ayarlarını aç") { _, _ ->
+                    try { startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS)) } catch (_: Exception) {}
+                }
+                .show()
+            return
+        }
+        val names = list.map { device ->
+            val name = device.name ?: "Adsız cihaz"
+            (if (name.contains("OBD", true)) "● " else "") + name + "\n" + device.address
+        }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("ELM327 cihazını seç")
+            .setTitle("OBDII cihazını seç")
             .setItems(names) { _, i ->
-                prefs.edit().putString("obdAddress", list[i].address).putString("obdName", list[i].name ?: list[i].address).apply()
+                val device = list[i]
+                prefs.edit()
+                    .putString("obdAddress", device.address)
+                    .putString("obdName", device.name ?: device.address)
+                    .putBoolean("obdEnabled", true)
+                    .apply()
+                ObdManager.start(this)
                 refresh()
+                toast("${device.name ?: "OBDII"} seçildi. ECU bağlantısı başlatılıyor.")
             }
             .setNegativeButton("Vazgeç", null)
             .show()
@@ -1982,25 +2021,25 @@ class MainActivity : Activity() {
     // ───────────────────────── OBD2 TEŞHİS ─────────────────────────
     private fun screenObd() {
         val c = content
-        title("OBD2 Teşhis", "Motor verileri ve arıza takibi · ELM327 Bluetooth")
+        title("OBD2 Teşhis", "Motor verileri ve arıza takibi · Bluetooth OBDII")
 
         val connection = card(18, 22)
         val head = hrow()
         val info = vcol()
-        info.put(tv("ELM327 bağlantısı", 17f, p.ink, fBold))
+        info.put(tv("OBDII bağlantısı", 17f, p.ink, fBold))
         val deviceLine = info.put(tv("", 12.5f, p.muted), top = 3)
         head.put(info, w = 0, weight = 1f, right = 8)
         val enabledToggle = toggle(prefs.getBoolean("obdEnabled", false), p.ok) { v ->
             prefs.edit().putBoolean("obdEnabled", v).apply()
             ObdManager.start(this)
-            if (v && prefs.getString("obdAddress", null) == null) toast("Önce ELM327 cihazını seç.")
+            if (v && prefs.getString("obdAddress", null) == null) toast("Önce OBDII cihazını seç.")
             true
         }
         head.put(enabledToggle, w = WRAP)
         connection.put(head)
         val statusLine = connection.put(tv("", 13f, p.muted), top = 12)
-        connection.put(button("ELM327 cihazını seç", BtnStyle.PRIMARY, h = 46) { pickElm() }, top = 12)
-        connection.put(tv("ELM327 telefonda Bluetooth ile eşleştirilmiş olmalı. Torque gibi başka OBD uygulamalarını bağlantı sırasında kapat.", 12f, p.faint), top = 10)
+        connection.put(button("OBDII cihazını seç", BtnStyle.PRIMARY, h = 46) { pickElm() }, top = 12)
+        connection.put(tv("OBDII adaptörünü önce Android Bluetooth ayarlarından eşleştir. Cihazı burada seç; bağlantı sırasında Torque gibi diğer OBD uygulamalarını kapat.", 12f, p.faint), top = 10)
         val muteRow = hrow()
         val muteCopy = vcol()
         muteCopy.put(tv("Sıcaklık uyarılarını sessize al", 13.5f, p.ink, fMed))

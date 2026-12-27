@@ -126,6 +126,12 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier $SIDeloaded_MAIN_BUNDLE_ID" "$WATCH_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :WKCompanionAppBundleIdentifier string $SIDeloaded_MAIN_BUNDLE_ID" "$WATCH_INFO"
           /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_INFO" | grep -Fx "$SIDeloaded_MAIN_BUNDLE_ID"
 
+          # iLoader also suffixes the iPhone bundle identifier when it signs.
+          # The embedded Watch app and its extension must use matching prefixed IDs.
+          WATCH_BUNDLE_ID="${SIDeloaded_MAIN_BUNDLE_ID}.watchkitapp"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $WATCH_BUNDLE_ID" "$WATCH_INFO"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$WATCH_INFO" | grep -Fx "$WATCH_BUNDLE_ID"
+
           # XcodeGen's processed watch extension plist can omit the NSExtension
           # declaration. Without it iOS sees a Watch app bundle but rejects it
           # as not being a WatchKit 2 app. Restore the complete WatchKit 2
@@ -133,6 +139,9 @@ jobs:
           WATCH_EXTENSION="$DEVICE_APP/Watch/LineaWatchApp.app/PlugIns/LineaWatchExtension.appex"
           EXTENSION_INFO="$WATCH_EXTENSION/Info.plist"
           test -f "$EXTENSION_INFO"
+          WATCH_EXTENSION_BUNDLE_ID="${WATCH_BUNDLE_ID}.watchkitextension"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $WATCH_EXTENSION_BUNDLE_ID" "$EXTENSION_INFO"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$EXTENSION_INFO" | grep -Fx "$WATCH_EXTENSION_BUNDLE_ID"
           /usr/libexec/PlistBuddy -c 'Set :CFBundlePackageType XPC!' "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string XPC!' "$EXTENSION_INFO"
           # Companion Watch apps must not declare WKWatchOnly=true.
           /usr/libexec/PlistBuddy -c 'Delete :WKWatchOnly' "$EXTENSION_INFO" 2>/dev/null || true
@@ -143,9 +152,9 @@ jobs:
             /usr/libexec/PlistBuddy -c 'Add :NSExtension:NSExtensionAttributes dict' "$EXTENSION_INFO"
           fi
           /usr/libexec/PlistBuddy -c 'Set :NSExtension:NSExtensionPointIdentifier com.apple.watchkit' "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :NSExtension:NSExtensionPointIdentifier string com.apple.watchkit' "$EXTENSION_INFO"
-          /usr/libexec/PlistBuddy -c 'Set :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier com.teknosin.lineasmartlock.ios.watchkitapp' "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier string com.teknosin.lineasmartlock.ios.watchkitapp' "$EXTENSION_INFO"
+          /usr/libexec/PlistBuddy -c "Set :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier $WATCH_BUNDLE_ID" "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier string $WATCH_BUNDLE_ID" "$EXTENSION_INFO"
           /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionPointIdentifier' "$EXTENSION_INFO" | grep -q 'com.apple.watchkit'
-          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier' "$EXTENSION_INFO" | grep -q 'com.teknosin.lineasmartlock.ios.watchkitapp'
+          /usr/libexec/PlistBuddy -c 'Print :NSExtension:NSExtensionAttributes:WKAppBundleIdentifier' "$EXTENSION_INFO" | grep -Fx "$WATCH_BUNDLE_ID"
 
           mkdir -p build-artifacts/ipa/Payload
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app

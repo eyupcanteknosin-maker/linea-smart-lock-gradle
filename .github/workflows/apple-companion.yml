@@ -1,8 +1,8 @@
-name: Apple companion build
+name: Apple companion build and parity validation
 
 on:
   push:
-    branches: [ios-watch-companion]
+    branches: [ios-watch-companion, ios-full-parity]
     paths:
       - "ios/**"
       - ".github/workflows/apple-companion.yml"

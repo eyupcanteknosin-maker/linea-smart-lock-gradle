@@ -1,0 +1,25 @@
+name: Apple companion build
+
+on:
+  push:
+    branches: [ios-watch-companion]
+    paths:
+      - "ios/**"
+      - ".github/workflows/apple-companion.yml"
+  pull_request:
+    paths:
+      - "ios/**"
+      - ".github/workflows/apple-companion.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+      - name: Build iOS and watchOS companion
+        run: xcodebuild -project ios/LineaSmartLock.xcodeproj -scheme LineaSmartLock -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build

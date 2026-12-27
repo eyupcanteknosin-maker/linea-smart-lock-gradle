@@ -57,15 +57,27 @@ jobs:
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build
 
-      - name: Package iOS simulator product
+      - name: Build unsigned iPhone device app
+        run: |
+          xcodebuild -project ios/LineaSmartLock.xcodeproj \
+            -scheme LineaSmartLock \
+            -destination 'generic/platform=iOS' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package simulator and unsigned device IPA
         if: success()
         shell: bash
         run: |
           set -euo pipefail
-          APP_PATH="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app' -print -quit)"
-          test -n "$APP_PATH"
-          mkdir -p build-artifacts
-          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build-artifacts/LineaSmartLock-iOS-Simulator.zip
+          SIM_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app' -print -quit)"
+          DEVICE_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphoneos/LineaSmartLock.app' -print -quit)"
+          test -n "$SIM_APP"
+          test -n "$DEVICE_APP"
+          mkdir -p build-artifacts/ipa/Payload
+          ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" build-artifacts/LineaSmartLock-iOS-Simulator.zip
+          ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app
+          (cd build-artifacts/ipa && ditto -c -k --sequesterRsrc Payload ../LineaSmartLock-iOS-Unsigned.ipa)
 
       - name: Upload build artifact
         if: always()

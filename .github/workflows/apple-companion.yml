@@ -118,7 +118,13 @@ jobs:
           mkdir -p build-artifacts/ipa/Payload
           ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" build-artifacts/LineaSmartLock-iOS-Simulator.zip
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app
-          (cd build-artifacts/ipa && ditto -c -k --sequesterRsrc Payload ../LineaSmartLock-iOS-Unsigned.ipa)
+          (cd build-artifacts/ipa && /usr/bin/zip -qry ../LineaSmartLock-iOS-Unsigned.ipa Payload)
+          # Verify the IPA has the required Payload root before uploading it.
+          unzip -Z1 build-artifacts/LineaSmartLock-iOS-Unsigned.ipa | grep -q '^Payload/LineaSmartLock.app/'
+          if unzip -Z1 build-artifacts/LineaSmartLock-iOS-Unsigned.ipa | grep -q '^LineaSmartLock.app/'; then
+            echo "Invalid IPA layout: app bundle is at archive root"
+            exit 1
+          fi
 
       - name: Upload build artifact
         if: always()

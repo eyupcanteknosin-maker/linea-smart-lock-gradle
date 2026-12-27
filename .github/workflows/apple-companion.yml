@@ -23,6 +23,47 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare Xcode image assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet Pillow
+          .venv/bin/python - <<'PY'
+          from PIL import Image, ImageDraw, ImageFilter
+          from pathlib import Path
+
+          assets = Path("ios/LineaSmartLock/Assets.xcassets")
+          hero = assets / "LineaHero.imageset" / "linea_hero.webp"
+          if hero.exists():
+              with Image.open(hero) as source:
+                  source.convert("RGB").save(hero.with_suffix(".png"), "PNG", optimize=True)
+
+          size = 1024
+          icon = Image.new("RGB", (size, size), (10, 10, 13))
+          glow = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+          gd = ImageDraw.Draw(glow)
+          gd.ellipse((120, 240, 900, 940), fill=(190, 12, 38, 75))
+          glow = glow.filter(ImageFilter.GaussianBlur(110))
+          icon = Image.alpha_composite(icon.convert("RGBA"), glow)
+          d = ImageDraw.Draw(icon)
+          d.rounded_rectangle((42, 42, 982, 982), radius=190, outline=(190, 20, 45, 255), width=24)
+          d.rounded_rectangle((90, 90, 934, 934), radius=155, outline=(75, 75, 82, 180), width=5)
+          # Sporty side-profile car silhouette
+          d.polygon([(155, 610), (220, 565), (310, 540), (405, 420), (600, 395),
+                     (720, 430), (820, 530), (900, 560), (925, 625), (900, 685),
+                     (160, 685)], fill=(155, 13, 36, 255))
+          d.polygon([(360, 525), (435, 435), (585, 420), (680, 455), (750, 530)],
+                    fill=(18, 22, 29, 255))
+          d.line([(435, 435), (435, 530), (750, 530)], fill=(220, 220, 225, 180), width=8)
+          d.ellipse((260, 625, 405, 770), fill=(8, 8, 11, 255), outline=(205, 205, 210, 255), width=18)
+          d.ellipse((690, 625, 835, 770), fill=(8, 8, 11, 255), outline=(205, 205, 210, 255), width=18)
+          d.ellipse((305, 670, 360, 725), fill=(150, 150, 158, 255))
+          d.ellipse((735, 670, 790, 725), fill=(150, 150, 158, 255))
+          d.rounded_rectangle((805, 575, 910, 615), radius=18, fill=(245, 35, 55, 255))
+          icon.convert("RGB").save(assets / "AppIcon.appiconset" / "AppIcon.png", "PNG", optimize=True)
+          PY
+
       - name: Verify Xcode
         run: xcodebuild -version
 

@@ -245,7 +245,7 @@ extension LineaBLEManager: CBCentralManagerDelegate {
         central.stopScan()
         connectionText = "Linea_ cihazına bağlanılıyor"
         peripheral.delegate = self
-        central.connect(peripheral, options: [CBPeripheralOptionsNotifyOnDisconnectionKey: true])
+        central.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {

@@ -114,6 +114,14 @@ jobs:
           fi
           /usr/libexec/PlistBuddy -c 'Print :WKWatchKitApp' "$WATCH_INFO" | grep -qi true
 
+          # The embedded Watch app must explicitly identify its iPhone companion.
+          # Read the final processed iPhone bundle ID (including any sideload team suffix)
+          # instead of hard-coding the unsuffixed Xcode bundle identifier.
+          MAIN_INFO="$DEVICE_APP/Info.plist"
+          MAIN_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MAIN_INFO")"
+          /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier $MAIN_BUNDLE_ID" "$WATCH_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :WKCompanionAppBundleIdentifier string $MAIN_BUNDLE_ID" "$WATCH_INFO"
+          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_INFO" | grep -Fx "$MAIN_BUNDLE_ID"
+
           # XcodeGen's processed watch extension plist can omit the NSExtension
           # declaration. Without it iOS sees a Watch app bundle but rejects it
           # as not being a WatchKit 2 app. Restore the complete WatchKit 2

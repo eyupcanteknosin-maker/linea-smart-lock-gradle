@@ -31,6 +31,18 @@ struct WatchContentView: View {
                         Label("3 KEZ FLAŞÖR", systemImage: "flashlight.on.fill").frame(maxWidth: .infinity)
                     }.buttonStyle(.bordered).disabled(!bridge.connected)
                     Divider()
+                    Text("OTOMASYON").font(.system(size: 10, weight: .black)).tracking(1).frame(maxWidth: .infinity, alignment: .leading)
+                    Button { bridge.send(bridge.auto ? "auto_off" : "auto_on") } label: {
+                        Label(bridge.auto ? "OTOMASYONU KAPAT" : "OTOMASYONU AÇ", systemImage: "sensor.fill").frame(maxWidth: .infinity)
+                    }.tint(bridge.auto ? .orange : .green).buttonStyle(.borderedProminent).disabled(!bridge.connected)
+                    HStack(spacing: 4) {
+                        modeButton("AÇ + KİLİT", 0)
+                        modeButton("YALNIZ AÇ", 1)
+                        modeButton("YALNIZ KİLİT", 2)
+                    }
+                    Button { bridge.send("wifi_on") } label: { Label("Wi-Fi AP AÇ", systemImage: "wifi").frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(!bridge.connected)
+                    Button { bridge.send("wifi_off") } label: { Label("Wi-Fi AP KAPAT", systemImage: "wifi.slash").frame(maxWidth: .infinity) }.buttonStyle(.bordered).disabled(!bridge.connected)
+                    Divider()
                     stat("SİNYAL", bridge.connected ? "\(bridge.rssi) dBm" : "—")
                     stat("FIRMWARE", bridge.firmware)
                     stat("ÇALIŞMA", bridge.uptime)
@@ -47,6 +59,13 @@ struct WatchContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func modeButton(_ title: String, _ mode: Int) -> some View {
+        Button(title) { bridge.send("auto_mode:\(mode)") }
+            .font(.system(size: 8, weight: .bold))
+            .buttonStyle(.bordered)
+            .disabled(!bridge.connected)
     }
 
     private func stat(_ name: String, _ value: String) -> some View {

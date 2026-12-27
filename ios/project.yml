@@ -25,19 +25,36 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
-      - target: LineaWatch
+      - target: LineaWatchApp
         embed: true
-  LineaWatch:
+  LineaWatchApp:
     type: application.watchapp2
+    platform: watchOS
+    sources: []
+    info:
+      properties:
+        CFBundleDisplayName: Linea Smart
+        WKWatchKitApp: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
+        TARGETED_DEVICE_FAMILY: "4"
+    dependencies:
+      - target: LineaWatchExtension
+  LineaWatchExtension:
+    type: watchkit2-extension
     platform: watchOS
     sources:
       - path: LineaWatch
       - path: Shared/WatchPhoneBridge.swift
     info:
       properties:
-        CFBundleDisplayName: Linea Smart
-        WKCompanionAppBundleIdentifier: com.teknosin.lineasmartlock.ios
+        WKWatchOnly: true
+        NSExtension:
+          NSExtensionAttributes:
+            WKAppBundleIdentifier: com.teknosin.lineasmartlock.ios.watchkitapp
+          NSExtensionPointIdentifier: com.apple.watchkit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp.watchkitextension
         TARGETED_DEVICE_FAMILY: "4"

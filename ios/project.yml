@@ -13,14 +13,16 @@ targets:
     platform: iOS
     sources:
       - path: LineaSmartLock
-      - path: Shared
+      - path: Shared/PhoneWatchBridge.swift
+    info:
+      properties:
+        CFBundleDisplayName: Linea Smart Lock
+        NSBluetoothAlwaysUsageDescription: "Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır."
+        UIBackgroundModes:
+          - bluetooth-central
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios
-        INFOPLIST_KEY_CFBundleDisplayName: Linea Smart Lock
-        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır."
-        INFOPLIST_KEY_UIBackgroundModes:
-          - bluetooth-central
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: LineaWatch
@@ -30,10 +32,12 @@ targets:
     platform: watchOS
     sources:
       - path: LineaWatch
-      - path: Shared
+      - path: Shared/WatchPhoneBridge.swift
+    info:
+      properties:
+        CFBundleDisplayName: Linea Smart
+        WKCompanionAppBundleIdentifier: com.teknosin.lineasmartlock.ios
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
-        INFOPLIST_KEY_CFBundleDisplayName: Linea Smart
-        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.teknosin.lineasmartlock.ios
         TARGETED_DEVICE_FAMILY: "4"

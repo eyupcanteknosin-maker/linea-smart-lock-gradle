@@ -120,6 +120,9 @@ jobs:
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app
           (cd build-artifacts/ipa && /usr/bin/zip -qry ../LineaSmartLock-iOS-Unsigned.ipa Payload)
           # Verify the IPA has the required Payload root before uploading it.
+          unzip -t build-artifacts/LineaSmartLock-iOS-Unsigned.ipa
+          echo "IPA archive entries:"
+          unzip -Z1 build-artifacts/LineaSmartLock-iOS-Unsigned.ipa | head -20
           unzip -Z1 build-artifacts/LineaSmartLock-iOS-Unsigned.ipa | grep -q '^Payload/LineaSmartLock.app/'
           if unzip -Z1 build-artifacts/LineaSmartLock-iOS-Unsigned.ipa | grep -q '^LineaSmartLock.app/'; then
             echo "Invalid IPA layout: app bundle is at archive root"

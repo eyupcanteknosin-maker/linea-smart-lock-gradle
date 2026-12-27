@@ -1,30 +1,40 @@
-# iOS and watchOS companion
+# Linea Smart Lock — iOS and watchOS companion
 
-This is a separate Apple-platform client. The Android application and ESP32 firmware remain unchanged.
+This Apple-platform client lives on the separate `ios-watch-companion` branch. The Android app, its updater, and the ESP32 firmware are not modified by this work.
 
-## Current implementation
+## Implemented scope
 
-- iPhone uses CoreBluetooth to scan for the ESP32's advertised service and connect to `Linea_`.
-- The service and characteristic UUIDs match the existing ESP32 firmware.
-- Commands are UTF-8 writes with response, and status arrives through characteristic notifications.
-- Apple Watch sends commands to the paired iPhone through WatchConnectivity. The iPhone forwards them to ESP32 over BLE.
-- OBD2 is deliberately excluded from this first milestone.
+- iPhone scans for the ESP32 BLE service and connects to the advertised `Linea_` device.
+- BLE service UUID: `4fafc201-1fb5-459e-8fcc-c5c9c331914b`.
+- BLE characteristic UUID: `beb5483e-36e1-4688-b7f5-ea07361b26a8`.
+- iPhone sends the firmware's existing commands: `toggle`, `trunk_open`, `hazard_on`, `hazard_off`, and `status`.
+- The existing firmware status packet is parsed for `FW`, `LOCK_ESTIMATE`, `HZM`, and `EVENT`.
+- Apple Watch sends commands to the paired iPhone over WatchConnectivity; iPhone relays them to ESP32 over BLE.
+- OBD2 is intentionally excluded because the existing OBD2 path is not currently working.
 
-## Important behavior
+## Important limitations
 
-The ESP32 firmware exposes a **single toggle** command for the central lock. It does not expose independent lock and unlock commands and the vehicle does not report its actual lock state. The app therefore labels this as a toggle and treats the displayed lock state as an estimate only. Confirm before triggering the lock.
+- The firmware exposes a single central-lock `toggle` command, not separate lock and unlock commands.
+- Actual door-lock state is not read from the vehicle. `LOCK_ESTIMATE` is only the ESP32's estimate and can be unknown or differ from the physical state.
+- Hazard state is likewise based on the ESP32's reported state, not a direct vehicle feedback signal.
+- Watch control depends on the paired iPhone app and its BLE connection to ESP32. The Watch does not connect directly to the ESP32.
+- This repository state has not yet been verified on a physical iPhone or Apple Watch. GitHub Actions is being used for simulator build validation.
 
-Watch commands require the paired iPhone app to be reachable. Watch status is a snapshot relayed by iPhone, not a direct ESP32 connection.
+## Build validation
 
-## Build
-
-Requires macOS with Xcode and XcodeGen:
+Requires macOS, Xcode, and XcodeGen:
 
 ```sh
 brew install xcodegen
 cd ios
 xcodegen generate
-xcodebuild -project LineaSmartLock.xcodeproj -scheme LineaSmartLock -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+xcodebuild -project LineaSmartLock.xcodeproj -scheme LineaSmartLock -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
 ```
 
-Set your Apple Development Team in Xcode before installing on a physical iPhone or Apple Watch. The bundle identifiers may be changed if they conflict with an existing app ID.
+GitHub Actions also builds the iPhone and watchOS simulator targets on the `ios-watch-companion` branch.
+
+## Installing on real devices
+
+A simulator build is not installable on an iPhone or Apple Watch. A device build must be signed with an Apple Development certificate and matching provisioning profiles. A free Apple ID can be used for personal development signing through Xcode, with Apple's short-lived provisioning limitations. TestFlight distribution requires Apple Developer Program membership and App Store Connect signing setup.
+
+Do not place Apple ID passwords, private keys, or certificate files in the repository. Any future signing workflow must use GitHub Actions Secrets.

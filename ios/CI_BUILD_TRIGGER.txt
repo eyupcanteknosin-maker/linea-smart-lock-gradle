@@ -1,0 +1,1 @@
+CI build trigger only. No iOS app source, Android app, or ESP32 firmware changes.

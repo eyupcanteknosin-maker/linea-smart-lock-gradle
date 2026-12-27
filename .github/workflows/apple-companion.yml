@@ -122,7 +122,8 @@ jobs:
           EXTENSION_INFO="$WATCH_EXTENSION/Info.plist"
           test -f "$EXTENSION_INFO"
           /usr/libexec/PlistBuddy -c 'Set :CFBundlePackageType XPC!' "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string XPC!' "$EXTENSION_INFO"
-          /usr/libexec/PlistBuddy -c 'Set :WKWatchOnly true' "$EXTENSION_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :WKWatchOnly bool true' "$EXTENSION_INFO"
+          # Companion Watch apps must not declare WKWatchOnly=true.
+          /usr/libexec/PlistBuddy -c 'Delete :WKWatchOnly' "$EXTENSION_INFO" 2>/dev/null || true
           if ! /usr/libexec/PlistBuddy -c 'Print :NSExtension' "$EXTENSION_INFO" >/dev/null 2>&1; then
             /usr/libexec/PlistBuddy -c 'Add :NSExtension dict' "$EXTENSION_INFO"
           fi

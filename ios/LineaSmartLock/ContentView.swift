@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var vehicle: LineaBLEManager
+    @State private var showToggleConfirm = false
 
     var body: some View {
         NavigationStack {
@@ -25,7 +26,7 @@ struct ContentView: View {
 
                     VStack(spacing: 12) {
                         Button {
-                            vehicle.send("toggle")
+                            showToggleConfirm = true
                         } label: {
                             Label("MERKEZİ KİLİDİ TETİKLE", systemImage: "lock.rotation")
                                 .frame(maxWidth: .infinity).padding(.vertical, 12)
@@ -33,6 +34,10 @@ struct ContentView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(.red)
                         .disabled(!vehicle.isConnected)
+                        .confirmationDialog("Merkezi kilit tek tuşla tetiklenecek. Araç kilit durumunu bildirmiyor. Devam?", isPresented: $showToggleConfirm) {
+                            Button("Kilit komutunu gönder", role: .destructive) { vehicle.send("toggle") }
+                            Button("Vazgeç", role: .cancel) {}
+                        }
 
                         Button {
                             vehicle.send("trunk_open")

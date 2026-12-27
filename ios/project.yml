@@ -12,8 +12,8 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: LineaSmartLock
-      - path: Shared/PhoneWatchBridge.swift
+      - LineaSmartLock
+      - Shared/PhoneWatchBridge.swift
     info:
       properties:
         CFBundleDisplayName: Linea Smart Lock
@@ -45,8 +45,8 @@ targets:
     type: watchkit2-extension
     platform: watchOS
     sources:
-      - path: LineaWatch
-      - path: Shared/WatchPhoneBridge.swift
+      - LineaWatch
+      - Shared/WatchPhoneBridge.swift
     info:
       properties:
         WKWatchOnly: true

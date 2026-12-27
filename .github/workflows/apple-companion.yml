@@ -25,14 +25,15 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           xcodebuild -version
+          xcodegen --version
 
       - name: Install XcodeGen
         run: brew install xcodegen
 
       - name: Generate Xcode project
-        run: xcodegen generate --spec ios/project.yml --project ios
+        working-directory: ios
+        run: xcodegen generate
 
       - name: Validate generated project and schemes
         run: |
@@ -55,22 +56,21 @@ jobs:
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build
 
-      - name: Package unsigned simulator products
+      - name: Package iOS simulator product
         if: success()
-        run: |
-          mkdir -p build-artifacts
-          xcrun simctl list devices available >/dev/null
-          ditto -c -k --sequesterRsrc --keepParent \
-            ~/Library/Developer/Xcode/DerivedData/LineaSmartLock-*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app \
-            build-artifacts/LineaSmartLock-iOS-Simulator.zip
         shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app' -print -quit)"
+          test -n "$APP_PATH"
+          mkdir -p build-artifacts
+          ditto -c -k --sequesterRsrc --keepParent "$APP_PATH" build-artifacts/LineaSmartLock-iOS-Simulator.zip
 
-      - name: Upload build logs and simulator package
+      - name: Upload build artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: apple-companion-build
-          path: |
-            build-artifacts/**
+          path: build-artifacts/**
           if-no-files-found: ignore
           retention-days: 14

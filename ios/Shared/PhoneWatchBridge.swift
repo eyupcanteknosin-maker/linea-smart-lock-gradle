@@ -13,21 +13,33 @@ final class PhoneWatchBridge: NSObject, ObservableObject, WCSessionDelegate {
         WCSession.default.activate()
     }
 
-    func publish(connected: Bool, lock: String, hazard: String, firmware: String, event: String) {
+    func publish(connected: Bool, rssi: Int, lock: String, hazard: String, firmware: String, event: String, uptime: String, wifi: Bool, auto: Bool) {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated else { return }
         let context: [String: Any] = [
-            "connected": connected, "lock": lock, "hazard": hazard,
-            "firmware": firmware, "event": event
+            "connected": connected, "rssi": rssi, "lock": lock, "hazard": hazard,
+            "firmware": firmware, "event": event, "uptime": uptime, "wifi": wifi, "auto": auto,
+            "updatedAt": Date().timeIntervalSince1970
         ]
         try? WCSession.default.updateApplicationContext(context)
     }
 
+    func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
+        receiveCommand(message)
+    }
+
     func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any] = [:]) {
-        guard let command = userInfo["command"] as? String else { return }
+        receiveCommand(userInfo)
+    }
+
+    private func receiveCommand(_ payload: [String: Any]) {
+        guard let command = payload["command"] as? String,
+              let created = payload["createdAt"] as? TimeInterval,
+              Date().timeIntervalSince1970 - created < 30 else { return }
         DispatchQueue.main.async { self.onCommand?(command) }
     }
 
+    func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {}
+    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
     func sessionDidBecomeInactive(_ session: WCSession) {}
     func sessionDidDeactivate(_ session: WCSession) { session.activate() }
-    func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {}
 }

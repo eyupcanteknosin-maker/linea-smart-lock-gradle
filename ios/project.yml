@@ -1,0 +1,40 @@
+name: LineaSmartLock
+options:
+  bundleIdPrefix: com.teknosin
+  deploymentTarget:
+    iOS: "16.0"
+    watchOS: "9.0"
+settings:
+  base:
+    SWIFT_VERSION: 5.0
+    DEVELOPMENT_TEAM: ""
+targets:
+  LineaSmartLock:
+    type: application
+    platform: iOS
+    sources:
+      - path: LineaSmartLock
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios
+        INFOPLIST_KEY_CFBundleDisplayName: Linea Smart Lock
+        INFOPLIST_KEY_NS BluetoothAlwaysUsageDescription: "Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır."
+        INFOPLIST_KEY_UIBackgroundModes:
+          - bluetooth-central
+        TARGETED_DEVICE_FAMILY: "1"
+    dependencies:
+      - target: LineaWatch
+        embed: true
+  LineaWatch:
+    type: application.watchapp2
+    platform: watchOS
+    sources:
+      - path: LineaWatch
+      - path: Shared
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
+        INFOPLIST_KEY_CFBundleDisplayName: Linea Smart
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.teknosin.lineasmartlock.ios
+        TARGETED_DEVICE_FAMILY: "4"

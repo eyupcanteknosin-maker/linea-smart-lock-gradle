@@ -86,22 +86,6 @@ jobs:
           test -d ios/LineaSmartLock.xcodeproj
           xcodebuild -list -project ios/LineaSmartLock.xcodeproj
 
-      - name: Build iPhone simulator app
-        run: |
-          xcodebuild -project ios/LineaSmartLock.xcodeproj \
-            -scheme LineaSmartLock \
-            -destination 'generic/platform=iOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
-
-      - name: Build watchOS simulator app
-        run: |
-          xcodebuild -project ios/LineaSmartLock.xcodeproj \
-            -scheme LineaWatchApp \
-            -destination 'generic/platform=watchOS Simulator' \
-            -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
-
       - name: Build unsigned iPhone device app
         run: |
           xcodebuild -project ios/LineaSmartLock.xcodeproj \
@@ -110,21 +94,18 @@ jobs:
             -configuration Debug \
             CODE_SIGNING_ALLOWED=NO build
 
-      - name: Package simulator and unsigned device IPA
+      - name: Verify WatchKit metadata and package unsigned IPA
         if: success()
         shell: bash
         run: |
           set -euo pipefail
-          SIM_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app' -print -quit)"
           DEVICE_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphoneos/LineaSmartLock.app' -print -quit)"
-          test -n "$SIM_APP"
           test -n "$DEVICE_APP"
           WATCH_INFO="$DEVICE_APP/Watch/LineaWatchApp.app/Info.plist"
           test -f "$WATCH_INFO"
           /usr/libexec/PlistBuddy -c 'Print :WKWatchKitApp' "$WATCH_INFO" | grep -qi true
           /usr/libexec/PlistBuddy -c 'Print :WKApplication' "$WATCH_INFO" | grep -qi true
           mkdir -p build-artifacts/ipa/Payload
-          ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" build-artifacts/LineaSmartLock-iOS-Simulator.zip
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app
           (cd build-artifacts/ipa && /usr/bin/zip -qry ../LineaSmartLock-iOS-Unsigned.ipa Payload)
           # Verify the IPA has the required Payload root before uploading it.

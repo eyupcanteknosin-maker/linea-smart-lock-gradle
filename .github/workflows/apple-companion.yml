@@ -119,8 +119,12 @@ jobs:
           # instead of hard-coding the unsuffixed Xcode bundle identifier.
           MAIN_INFO="$DEVICE_APP/Info.plist"
           MAIN_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MAIN_INFO")"
-          /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier $MAIN_BUNDLE_ID" "$WATCH_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :WKCompanionAppBundleIdentifier string $MAIN_BUNDLE_ID" "$WATCH_INFO"
-          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_INFO" | grep -Fx "$MAIN_BUNDLE_ID"
+          # iLoader re-signs the iPhone app under the bundle ID reported by its
+          # previous install error. Match the embedded Watch companion metadata
+          # to that post-signing identifier, not the unsigned Xcode identifier.
+          SIDeloaded_MAIN_BUNDLE_ID="${MAIN_BUNDLE_ID}.DFNUGCV8L4"
+          /usr/libexec/PlistBuddy -c "Set :WKCompanionAppBundleIdentifier $SIDeloaded_MAIN_BUNDLE_ID" "$WATCH_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :WKCompanionAppBundleIdentifier string $SIDeloaded_MAIN_BUNDLE_ID" "$WATCH_INFO"
+          /usr/libexec/PlistBuddy -c 'Print :WKCompanionAppBundleIdentifier' "$WATCH_INFO" | grep -Fx "$SIDeloaded_MAIN_BUNDLE_ID"
 
           # XcodeGen's processed watch extension plist can omit the NSExtension
           # declaration. Without it iOS sees a Watch app bundle but rejects it

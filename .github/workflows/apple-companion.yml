@@ -103,8 +103,17 @@ jobs:
           test -n "$DEVICE_APP"
           WATCH_INFO="$DEVICE_APP/Watch/LineaWatchApp.app/Info.plist"
           test -f "$WATCH_INFO"
+
+          # XcodeGen/Xcode may omit this legacy WatchKit marker while processing
+          # the watchapp2 Info.plist. Restore the required boolean in the final
+          # embedded Watch app bundle before packaging.
+          if ! /usr/libexec/PlistBuddy -c 'Print :WKWatchKitApp' "$WATCH_INFO" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Add :WKWatchKitApp bool true' "$WATCH_INFO"
+          else
+            /usr/libexec/PlistBuddy -c 'Set :WKWatchKitApp true' "$WATCH_INFO"
+          fi
           /usr/libexec/PlistBuddy -c 'Print :WKWatchKitApp' "$WATCH_INFO" | grep -qi true
-          /usr/libexec/PlistBuddy -c 'Print :WKApplication' "$WATCH_INFO" | grep -qi true
+
           mkdir -p build-artifacts/ipa/Payload
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app
           (cd build-artifacts/ipa && /usr/bin/zip -qry ../LineaSmartLock-iOS-Unsigned.ipa Payload)

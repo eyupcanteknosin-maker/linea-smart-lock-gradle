@@ -23,13 +23,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: |
-          xcodebuild -version
-          xcodegen --version
+      - name: Verify Xcode
+        run: xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
+
+      - name: Verify XcodeGen
+        run: xcodegen --version
 
       - name: Generate Xcode project
         working-directory: ios

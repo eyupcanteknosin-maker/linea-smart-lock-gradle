@@ -33,6 +33,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
+        INFOPLIST_KEY_WKWatchKitApp: YES
+        INFOPLIST_KEY_WKApplication: YES
     dependencies:
       - target: LineaWatchExtension
   LineaWatchExtension:

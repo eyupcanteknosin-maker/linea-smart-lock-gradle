@@ -6,14 +6,14 @@ options:
     watchOS: "9.0"
 settings:
   base:
-    SWIFT_VERSION: 5.0
+    SWIFT_VERSION: "5.0"
 targets:
   LineaSmartLock:
     type: application
     platform: iOS
     sources:
-      - path: LineaSmartLock
-      - path: Shared/PhoneWatchBridge.swift
+      - LineaSmartLock
+      - Shared/PhoneWatchBridge.swift
     info:
       properties:
         CFBundleDisplayName: Linea Smart Lock
@@ -30,7 +30,6 @@ targets:
   LineaWatchApp:
     type: application.watchapp2
     platform: watchOS
-    sources: []
     info:
       properties:
         CFBundleDisplayName: Linea Smart
@@ -45,8 +44,8 @@ targets:
     type: watchkit2-extension
     platform: watchOS
     sources:
-      - path: LineaWatch
-      - path: Shared/WatchPhoneBridge.swift
+      - LineaWatch
+      - Shared/WatchPhoneBridge.swift
     info:
       properties:
         WKWatchOnly: true

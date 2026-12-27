@@ -17,8 +17,8 @@ final class WatchPhoneBridge: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func send(_ command: String) {
-        guard WCSession.default.activationState == .activated,
-              WCSession.default.isReachable else { return }
+        guard WCSession.default.activationState == .activated else { return }
+        // transferUserInfo queues the command if the iPhone app is temporarily unreachable.
         WCSession.default.transferUserInfo(["command": command])
     }
 

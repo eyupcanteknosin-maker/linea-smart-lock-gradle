@@ -12,6 +12,10 @@ on:
       - ".github/workflows/apple-companion.yml"
   workflow_dispatch:
 
+concurrency:
+  group: apple-companion-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
   contents: read
 

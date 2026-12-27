@@ -119,6 +119,10 @@ jobs:
           DEVICE_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphoneos/LineaSmartLock.app' -print -quit)"
           test -n "$SIM_APP"
           test -n "$DEVICE_APP"
+          WATCH_INFO="$DEVICE_APP/Watch/LineaWatchApp.app/Info.plist"
+          test -f "$WATCH_INFO"
+          /usr/libexec/PlistBuddy -c 'Print :WKWatchKitApp' "$WATCH_INFO" | grep -qi true
+          /usr/libexec/PlistBuddy -c 'Print :WKApplication' "$WATCH_INFO" | grep -qi true
           mkdir -p build-artifacts/ipa/Payload
           ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" build-artifacts/LineaSmartLock-iOS-Simulator.zip
           ditto "$DEVICE_APP" build-artifacts/ipa/Payload/LineaSmartLock.app

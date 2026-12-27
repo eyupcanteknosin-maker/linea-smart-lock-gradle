@@ -7,7 +7,6 @@ options:
 settings:
   base:
     SWIFT_VERSION: 5.0
-    DEVELOPMENT_TEAM: ""
 targets:
   LineaSmartLock:
     type: application
@@ -19,7 +18,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios
         INFOPLIST_KEY_CFBundleDisplayName: Linea Smart Lock
-        INFOPLIST_KEY_NS BluetoothAlwaysUsageDescription: "Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır."
+        INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription: "Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır."
         INFOPLIST_KEY_UIBackgroundModes:
           - bluetooth-central
         TARGETED_DEVICE_FAMILY: "1"

@@ -50,13 +50,13 @@ struct ContentView: View {
                     HStack { Text("FIAT LINEA").font(.system(size: 27, weight: .black, design: .rounded)); Spacer(); Text("1.4 T-JET").font(.caption.bold()).foregroundStyle(Color.red) }
                     Text("SMART ACCESS PRO").font(.caption2.weight(.semibold)).tracking(3).foregroundStyle(.secondary)
                     ZStack(alignment: .bottomLeading) {
-                        RoundedRectangle(cornerRadius: 18).fill(LinearGradient(colors: [Color(red: 0.22, green: 0.025, blue: 0.055), .black], startPoint: .topLeading, endPoint: .bottomTrailing))
-                        HStack {
-                            Image(systemName: "car.side.fill").font(.system(size: 78)).foregroundStyle(LinearGradient(colors: [.white.opacity(0.9), .red], startPoint: .top, endPoint: .bottom)).padding(.leading, 18)
-                            Spacer()
-                            VStack(alignment: .trailing) { Text("LINEA").font(.system(size: 24, weight: .black, design: .rounded)); Text("TURBO • PETROL").font(.system(size: 9, weight: .bold)).tracking(1.5).foregroundStyle(.secondary) }.padding(.trailing, 18)
-                        }.padding(.vertical, 24)
-                    }.frame(height: 125)
+                        Image("LineaHero").resizable().scaledToFill().frame(height: 160).frame(maxWidth: .infinity).clipped()
+                        LinearGradient(colors: [.clear, .black.opacity(0.85)], startPoint: .center, endPoint: .bottom)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("FIAT LINEA").font(.system(size: 20, weight: .black, design: .rounded))
+                            Text("1.4 T-JET • EMOTION").font(.system(size: 9, weight: .bold)).tracking(2).foregroundStyle(.white.opacity(0.8))
+                        }.padding(14)
+                    }.frame(height: 160).clipShape(RoundedRectangle(cornerRadius: 18))
                     HStack {
                         Label(vehicle.isConnected ? "ESP32 BAĞLI" : vehicle.connectionText.uppercased(), systemImage: vehicle.isConnected ? "checkmark.circle.fill" : "antenna.radiowaves.left.and.right")
                             .font(.caption.bold()).foregroundStyle(vehicle.isConnected ? .green : .orange)

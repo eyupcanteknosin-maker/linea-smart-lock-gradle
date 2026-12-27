@@ -54,6 +54,7 @@ final class LineaBLEManager: NSObject, ObservableObject {
         return "ORTA MESAFE • eşikler arasında"
     }
 
+    private static let restorationIdentifier = "com.teknosin.lineasmartlock.central"
     private var central: CBCentralManager!
     private var peripheral: CBPeripheral?
     private var commandCharacteristic: CBCharacteristic?
@@ -66,7 +67,11 @@ final class LineaBLEManager: NSObject, ObservableObject {
     override init() {
         super.init()
         loadHistory()
-        central = CBCentralManager(delegate: self, queue: .main)
+        central = CBCentralManager(
+            delegate: self,
+            queue: .main,
+            options: [CBCentralManagerOptionRestoreIdentifierKey: Self.restorationIdentifier]
+        )
     }
 
     func connect() {
@@ -99,7 +104,13 @@ final class LineaBLEManager: NSObject, ObservableObject {
             return
         }
         guard let data = command.data(using: .utf8) else { return }
-        peripheral.writeValue(data, for: characteristic, type: .withResponse)
+        if characteristic.properties.contains(.write) {
+            peripheral.writeValue(data, for: characteristic, type: .withResponse)
+        } else if characteristic.properties.contains(.writeWithoutResponse) {
+            peripheral.writeValue(data, for: characteristic, type: .withoutResponse)
+        } else {
+            connectionText = "ESP32 karakteristiği yazma desteklemiyor"
+        }
     }
 
     func clearHistory() {
@@ -227,6 +238,21 @@ final class LineaBLEManager: NSObject, ObservableObject {
 }
 
 extension LineaBLEManager: CBCentralManagerDelegate {
+    func centralManager(_ central: CBCentralManager, willRestoreState dict: [String: Any]) {
+        guard let restored = dict[CBCentralManagerRestoredStatePeripheralsKey] as? [CBPeripheral],
+              let peripheral = restored.first else { return }
+        self.peripheral = peripheral
+        peripheral.delegate = self
+        if peripheral.state == .connected {
+            isConnected = true
+            connectionText = "Önceki BLE bağlantısı geri yüklendi"
+            peripheral.discoverServices([Self.serviceID])
+        } else if central.state == .poweredOn {
+            connectionText = "Önceki BLE bağlantısı yeniden kuruluyor"
+            central.connect(peripheral, options: [CBConnectPeripheralOptionNotifyOnDisconnectionKey: true])
+        }
+    }
+
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         switch central.state {
         case .poweredOn:
@@ -273,15 +299,29 @@ extension LineaBLEManager: CBCentralManagerDelegate {
 
 extension LineaBLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error {
+            connectionText = "BLE servis arama hatası: \(error.localizedDescription)"
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
         guard let service = peripheral.services?.first(where: { $0.uuid == Self.serviceID }) else {
-            connectionText = "Linea_ servisi bulunamadı"; return
+            connectionText = "Linea_ servisi bulunamadı"
+            central.cancelPeripheralConnection(peripheral)
+            return
         }
         peripheral.discoverCharacteristics([Self.characteristicID], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error {
+            connectionText = "BLE karakteristik arama hatası: \(error.localizedDescription)"
+            central.cancelPeripheralConnection(peripheral)
+            return
+        }
         guard let characteristic = service.characteristics?.first(where: { $0.uuid == Self.characteristicID }) else {
-            connectionText = "Komut karakteristiği bulunamadı"; return
+            connectionText = "Komut karakteristiği bulunamadı"
+            central.cancelPeripheralConnection(peripheral)
+            return
         }
         commandCharacteristic = characteristic
         peripheral.setNotifyValue(true, for: characteristic)

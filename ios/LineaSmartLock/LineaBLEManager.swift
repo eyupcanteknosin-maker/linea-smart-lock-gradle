@@ -286,6 +286,7 @@ extension LineaBLEManager: CBPeripheralDelegate {
         commandCharacteristic = characteristic
         peripheral.setNotifyValue(true, for: characteristic)
         peripheral.readValue(for: characteristic)
+        peripheral.readRSSI()
         connectionText = "Linea_ bağlantısı hazır"
         send("status")
     }

@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CoreBluetooth
 
 @MainActor
@@ -86,6 +87,7 @@ extension LineaBLEManager: CBCentralManagerDelegate {
         case .poweredOff:
             isConnected = false
             connectionText = "Bluetooth kapalı"
+            PhoneWatchBridge.shared.publish(connected: false, lock: lockEstimate, hazard: hazard, firmware: firmware, event: lastEvent)
         case .unauthorized:
             connectionText = "Bluetooth izni gerekli"
         default:
@@ -106,6 +108,7 @@ extension LineaBLEManager: CBCentralManagerDelegate {
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         isConnected = true
         connectionText = "Bağlandı · servisler aranıyor"
+        PhoneWatchBridge.shared.publish(connected: true, lock: lockEstimate, hazard: hazard, firmware: firmware, event: lastEvent)
         peripheral.discoverServices([Self.serviceID])
     }
 

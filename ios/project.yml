@@ -18,7 +18,7 @@ targets:
       path: LineaSmartLock/Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.DFNUGCV8L4
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios
         TARGETED_DEVICE_FAMILY: "1"
     dependencies:
       - target: LineaWatchApp
@@ -31,7 +31,7 @@ targets:
       path: LineaWatch/WatchApp-Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.DFNUGCV8L4.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp
         TARGETED_DEVICE_FAMILY: "4"
     dependencies:
       - target: LineaWatchExtension
@@ -45,5 +45,5 @@ targets:
       path: LineaWatch/WatchExtension-Info.plist
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.DFNUGCV8L4.watchkitapp.watchkitextension
+        PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios.watchkitapp.watchkitextension
         TARGETED_DEVICE_FAMILY: "4"

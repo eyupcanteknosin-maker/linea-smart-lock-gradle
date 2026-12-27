@@ -118,6 +118,18 @@ jobs:
           # Read the final processed iPhone bundle ID (including any sideload team suffix)
           # instead of hard-coding the unsuffixed Xcode bundle identifier.
           MAIN_INFO="$DEVICE_APP/Info.plist"
+          # XcodeGen's processed Info.plist omitted the Bluetooth privacy and
+          # background-mode entries from the source plist. Restore them in the
+          # actual app bundle: CBCentralManager uses state restoration below.
+          /usr/libexec/PlistBuddy -c 'Set :NSBluetoothAlwaysUsageDescription Aracınızdaki Linea ESP32 cihazına bağlanmak için Bluetooth kullanılır.' "$MAIN_INFO" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Add :NSBluetoothAlwaysUsageDescription string Aracınızdaki Linea ESP32 cihazına bağlanmak için Bluetooth kullanılır.' "$MAIN_INFO"
+          if ! /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$MAIN_INFO" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Add :UIBackgroundModes array' "$MAIN_INFO"
+          fi
+          if ! /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$MAIN_INFO" | grep -qx '    bluetooth-central'; then
+            /usr/libexec/PlistBuddy -c 'Add :UIBackgroundModes:0 string bluetooth-central' "$MAIN_INFO"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' "$MAIN_INFO" | grep -q 'Bluetooth'
+          /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$MAIN_INFO" | grep -q 'bluetooth-central'
           MAIN_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MAIN_INFO")"
           # iLoader re-signs the iPhone app under the bundle ID reported by its
           # previous install error. Match the embedded Watch companion metadata

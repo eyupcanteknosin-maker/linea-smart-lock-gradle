@@ -12,14 +12,65 @@ on:
       - ".github/workflows/apple-companion.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: macos-15
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.4.app/Contents/Developer || sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
+          xcodebuild -version
+
       - name: Install XcodeGen
         run: brew install xcodegen
+
       - name: Generate Xcode project
         run: xcodegen generate --spec ios/project.yml --project ios
-      - name: Build iOS and watchOS companion
-        run: xcodebuild -project ios/LineaSmartLock.xcodeproj -scheme LineaSmartLock -sdk iphonesimulator -configuration Debug CODE_SIGNING_ALLOWED=NO build
+
+      - name: Validate generated project and schemes
+        run: |
+          test -d ios/LineaSmartLock.xcodeproj
+          xcodebuild -list -project ios/LineaSmartLock.xcodeproj
+
+      - name: Build iPhone simulator app
+        run: |
+          xcodebuild -project ios/LineaSmartLock.xcodeproj \
+            -scheme LineaSmartLock \
+            -destination 'generic/platform=iOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Build watchOS simulator app
+        run: |
+          xcodebuild -project ios/LineaSmartLock.xcodeproj \
+            -scheme LineaWatchApp \
+            -destination 'generic/platform=watchOS Simulator' \
+            -configuration Debug \
+            CODE_SIGNING_ALLOWED=NO build
+
+      - name: Package unsigned simulator products
+        if: success()
+        run: |
+          mkdir -p build-artifacts
+          xcrun simctl list devices available >/dev/null
+          ditto -c -k --sequesterRsrc --keepParent \
+            ~/Library/Developer/Xcode/DerivedData/LineaSmartLock-*/Build/Products/Debug-iphonesimulator/LineaSmartLock.app \
+            build-artifacts/LineaSmartLock-iOS-Simulator.zip
+        shell: bash
+
+      - name: Upload build logs and simulator package
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-companion-build
+          path: |
+            build-artifacts/**
+          if-no-files-found: ignore
+          retention-days: 14

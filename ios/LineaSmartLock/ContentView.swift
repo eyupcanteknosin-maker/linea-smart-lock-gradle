@@ -32,10 +32,10 @@ struct ContentView: View {
                 nav("slider.horizontal.3", "AYAR", 4)
             }
             .frame(maxWidth: .infinity)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-            .padding(.horizontal, 0)
+            .padding(.horizontal, 8)
             .padding(.bottom, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -216,9 +216,9 @@ struct ContentView: View {
                 Text("LINEA").font(.system(size: 13, weight: .black, design: .rounded)).tracking(3)
                 Text("SMART ACCESS PRO").font(.system(size: 9, weight: .semibold)).tracking(2).foregroundStyle(.secondary)
             }
-            .fixedSize(horizontal: true, vertical: false)
+            .fixedSize(horizontal: false, vertical: true)
             .layoutPriority(1)
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             Circle().fill(vehicle.isConnected ? .green : .orange).frame(width: 8, height: 8).fixedSize()
             Text(vehicle.isConnected ? "ONLINE" : "OFFLINE")
                 .font(.caption2.bold())
@@ -243,11 +243,48 @@ struct ContentView: View {
         .buttonStyle(.plain)
     }
     private func metric(_ name: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) { Text(name).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(.secondary); Text(value).font(.system(size: 14, weight: .bold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.7) }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(12).background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: 5) {
+            Text(name)
+                .font(.system(size: 9, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+        .padding(10)
+        .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 12))
     }
     private func stepper(_ title: String, value: Int, range: ClosedRange<Int>, step: Int = 1, command: String) -> some View {
-        HStack { Text(title).font(.subheadline); Spacer(); Button { vehicle.send("\(command):\(max(range.lowerBound, value-step))") } label: { Image(systemName: "minus.circle") }; Text("\(value)").font(.system(.body, design: .monospaced).bold()).frame(minWidth: 42); Button { vehicle.send("\(command):\(min(range.upperBound, value+step))") } label: { Image(systemName: "plus.circle") } }
+        let controls = HStack(spacing: 14) {
+            Button { vehicle.send("\(command):\(max(range.lowerBound, value-step))") } label: { Image(systemName: "minus.circle") }
+                .accessibilityLabel("\(title) azalt")
+            Text("\(value)")
+                .font(.system(.body, design: .monospaced).bold())
+                .monospacedDigit()
+                .frame(minWidth: 42)
+                .contentTransition(.numericText())
+            Button { vehicle.send("\(command):\(min(range.upperBound, value+step))") } label: { Image(systemName: "plus.circle") }
+                .accessibilityLabel("\(title) artır")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+                controls
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                controls
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-# Linea Smart Access Pro — iPhone + Apple Watch
+# Linea Smart Access Pro — iPhone
 
 Apple-platform implementation on the isolated `ios-full-parity` branch. Android app and ESP32 firmware are not changed by this branch.
 
@@ -11,17 +11,14 @@ Apple-platform implementation on the isolated `ios-full-parity` branch. Android 
   - Characteristic: `beb5483e-36e1-4688-b7f5-ea07361b26a8`
 - Live RSSI polling, reconnect attempts, firmware/status parsing, ESP32 event IDs, and local activity counters/history.
 - Existing firmware commands for central-lock toggle, trunk pulse, hazard toggle/flash, proximity automation, RSSI thresholds, automation mode, pulse timings, Wi-Fi AP, power profile, state estimate reset, and ESP32 restart.
-- Apple Watch companion with lock, trunk, hazard, flash, automation mode, Wi-Fi, and live status controls.
-- Watch commands are relayed through the paired iPhone. Queued commands expire after 30 seconds to reduce the risk of an old unlock/lock action being replayed later.
 
 ## Hardware and behavior constraints
 
 - The ESP32 firmware exposes one central-lock `toggle` command. It does not provide independent lock and unlock commands.
 - The car does not report physical door-lock state. The app displays the ESP32's estimate only; using the car key/remote independently can make that estimate inaccurate.
 - Hazard status is also an ESP32-side estimate, not vehicle feedback.
-- Apple Watch uses the paired iPhone as its BLE gateway; the Watch does not connect directly to the ESP32.
 - OBD2, Android's app updater, firmware OTA file upload, demo mode, and Android-specific backup/restore are not yet ported. These remain parity work; OBD2 additionally depends on the adapter's iOS compatibility.
-- GitHub Actions validates simulator/device compilation. Real iPhone and Apple Watch hardware behavior still requires a signed install and physical testing.
+- GitHub Actions validates iPhone device compilation. Real iPhone behavior still requires a signed install and physical testing.
 
 ## Build
 
@@ -32,10 +29,9 @@ brew install xcodegen
 cd ios
 xcodegen generate
 xcodebuild -project LineaSmartLock.xcodeproj -scheme LineaSmartLock -destination 'generic/platform=iOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
-xcodebuild -project LineaSmartLock.xcodeproj -scheme LineaWatchApp -destination 'generic/platform=watchOS Simulator' -configuration Debug CODE_SIGNING_ALLOWED=NO build
 ```
 
-GitHub Actions runs both simulator builds and an unsigned iPhone device build for this branch.
+GitHub Actions runs an unsigned iPhone device build for this branch.
 
 ## Installing on devices
 

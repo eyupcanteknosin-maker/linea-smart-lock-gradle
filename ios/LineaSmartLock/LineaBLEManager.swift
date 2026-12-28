@@ -94,7 +94,6 @@ final class LineaBLEManager: NSObject, ObservableObject {
         isConnected = false
         rssi = 0
         connectionText = "Bağlantı kesildi"
-        publishWatch()
     }
 
     func send(_ command: String) {
@@ -158,7 +157,6 @@ final class LineaBLEManager: NSObject, ObservableObject {
             lastTrigger = date
         }
         defaults.set(history.map { ["date": $0.date, "text": $0.text] }, forKey: "linea.ios.history")
-        publishWatch()
     }
 
     private func parseStatus(_ raw: String) {
@@ -207,15 +205,6 @@ final class LineaBLEManager: NSObject, ObservableObject {
             }
         }
         if let parsedEvent { record(parsedEvent, event: parsedEventID) }
-        publishWatch()
-    }
-
-    private func publishWatch() {
-        PhoneWatchBridge.shared.publish(
-            connected: isConnected, rssi: rssi, lock: lockEstimate,
-            hazard: hazard, firmware: firmware, event: lastEvent,
-            uptime: uptime, wifi: wifi, auto: auto
-        )
     }
 
     private func scheduleReconnect() {
@@ -258,8 +247,7 @@ extension LineaBLEManager: CBCentralManagerDelegate {
         case .poweredOn:
             connectionText = "Bluetooth hazır"
             if !manuallyDisconnected { connect() }
-        case .poweredOff:
-            isConnected = false; rssi = 0; connectionText = "Bluetooth kapalı"; publishWatch()
+        case .poweredOff: isConnected = false; rssi = 0; connectionText = "Bluetooth kapalı"
         case .unauthorized: connectionText = "Bluetooth izni gerekli"
         default: connectionText = "Bluetooth kullanılamıyor"
         }
@@ -278,7 +266,6 @@ extension LineaBLEManager: CBCentralManagerDelegate {
         isConnected = true
         connectionText = "Bağlandı · servisler aranıyor"
         reconnectWork?.cancel()
-        publishWatch()
         peripheral.discoverServices([Self.serviceID])
     }
 
@@ -292,7 +279,6 @@ extension LineaBLEManager: CBCentralManagerDelegate {
         isConnected = false; rssi = 0; commandCharacteristic = nil; self.peripheral = nil
         connectionText = "Bağlantı kesildi"
         record("BLE bağlantısı kesildi")
-        publishWatch()
         scheduleReconnect()
     }
 }

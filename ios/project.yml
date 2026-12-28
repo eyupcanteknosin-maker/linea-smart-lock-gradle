@@ -16,6 +16,15 @@ targets:
       - path: Shared/PhoneWatchBridge.swift
     info:
       path: LineaSmartLock/Info.plist
+      properties:
+        CFBundleDisplayName: Linea Smart Lock
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIRequiresFullScreen: true
+        NSBluetoothAlwaysUsageDescription: Aracınızdaki Linea ESP32 cihazına bağlanmak için Bluetooth kullanılır.
+        UIBackgroundModes:
+          - bluetooth-central
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.teknosin.lineasmartlock.ios

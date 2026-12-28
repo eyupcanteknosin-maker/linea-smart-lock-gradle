@@ -122,7 +122,7 @@ struct ContentView: View {
                 Button { vehicle.send(vehicle.auto ? "auto_off" : "auto_on") } label: {
                     Label(vehicle.auto ? "OTOMASYONU KAPAT" : "YAKINLIK OTOMASYONUNU AÇ", systemImage: "sensor.fill").frame(maxWidth: .infinity).padding()
                 }.buttonStyle(.borderedProminent).tint(vehicle.auto ? .orange : .red).disabled(!vehicle.isConnected)
-            }.padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 100)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
     }
 
@@ -147,7 +147,7 @@ struct ContentView: View {
                     Text(vehicle.lastEvent.isEmpty ? "Henüz olay alınmadı" : vehicle.lastEvent).font(.subheadline)
                     Text("Olay no: \(vehicle.eventID)").font(.caption.monospaced()).foregroundStyle(.secondary)
                 }.cardStyle()
-            }.padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 100)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
     }
 
@@ -168,7 +168,7 @@ struct ContentView: View {
                         Divider().overlay(.white.opacity(0.08))
                     }
                 }.cardStyle()
-            }.padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 100)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
     }
 
@@ -206,19 +206,27 @@ struct ContentView: View {
                     Button("DURUMU YENİLE") { vehicle.send("status") }.buttonStyle(.bordered)
                     ShareLink(item: vehicle.exportHistory()) { Label("GEÇMİŞİ DIŞA AKTAR", systemImage: "square.and.arrow.up") }.buttonStyle(.borderedProminent).tint(.red)
                 }.cardStyle()
-            }.padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 100)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
     }
 
     private var header: some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) { Text("LINEA").font(.system(size: 13, weight: .black, design: .rounded)).tracking(3); Text("SMART ACCESS PRO").font(.system(size: 9, weight: .semibold)).tracking(2).foregroundStyle(.secondary) }
-            Spacer()
-            Circle().fill(vehicle.isConnected ? .green : .orange).frame(width: 8, height: 8)
-            Text(vehicle.isConnected ? "ONLINE" : "OFFLINE").font(.caption2.bold()).foregroundStyle(vehicle.isConnected ? .green : .orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("LINEA").font(.system(size: 13, weight: .black, design: .rounded)).tracking(3)
+                Text("SMART ACCESS PRO").font(.system(size: 9, weight: .semibold)).tracking(2).foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            Spacer(minLength: 8)
+            Circle().fill(vehicle.isConnected ? .green : .orange).frame(width: 8, height: 8).fixedSize()
+            Text(vehicle.isConnected ? "ONLINE" : "OFFLINE")
+                .font(.caption2.bold())
+                .foregroundStyle(vehicle.isConnected ? .green : .orange)
+                .fixedSize(horizontal: true, vertical: false)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 0)
         .padding(.vertical, 4)
         .contentShape(Rectangle())
     }

@@ -21,11 +21,39 @@ permissions:
 
 jobs:
   build:
+    name: Build IPA (macOS 26 Intel · cached)
     runs-on: macos-26-intel
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Use preinstalled Xcode
+        id: xcode
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcode-select -p
+          xcodebuild -version | tee /tmp/xcode-version.txt
+          XCODE_VERSION="$(awk '/^Xcode / {print $2; exit}' /tmp/xcode-version.txt)"
+          test -n "$XCODE_VERSION"
+          echo "version=$XCODE_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Swift packages and incremental build products
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/DerivedData
+            ~/Library/Caches/org.swift.swiftpm
+          key: macos-arm64-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift', 'ios/LineaWatch/**/*.swift', 'ios/Shared/**/*.swift') }}
+          restore-keys: |
+            macos-arm64-xcode-${{ steps.xcode.outputs.version }}-
+
+      - name: Cache Python packages
+        uses: actions/cache@v4
+        with:
+          path: ~/Library/Caches/pip
+          key: macos-arm64-pillow-v1
 
       - name: Prepare Xcode image assets
         shell: bash
@@ -68,11 +96,11 @@ jobs:
           icon.convert("RGB").save(assets / "AppIcon.appiconset" / "AppIcon.png", "PNG", optimize=True)
           PY
 
-      - name: Verify Xcode
-        run: xcodebuild -version
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
+      - name: Install XcodeGen when missing
+        run: |
+          if ! command -v xcodegen >/dev/null 2>&1; then
+            brew install xcodegen
+          fi
 
       - name: Verify XcodeGen
         run: xcodegen --version
@@ -81,25 +109,24 @@ jobs:
         working-directory: ios
         run: xcodegen generate
 
-      - name: Validate generated project and schemes
-        run: |
-          test -d ios/LineaSmartLock.xcodeproj
-          xcodebuild -list -project ios/LineaSmartLock.xcodeproj
-
       - name: Build unsigned iPhone device app
         run: |
           xcodebuild -project ios/LineaSmartLock.xcodeproj \
             -scheme LineaSmartLock \
             -destination 'generic/platform=iOS' \
             -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO build
+            -derivedDataPath build/DerivedData \
+            -clonedSourcePackagesDirPath "$HOME/Library/Caches/org.swift.swiftpm" \
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO build
 
       - name: Verify WatchKit metadata and package unsigned IPA
         if: success()
         shell: bash
         run: |
           set -euo pipefail
-          DEVICE_APP="$(find ~/Library/Developer/Xcode/DerivedData -path '*/Build/Products/Debug-iphoneos/LineaSmartLock.app' -print -quit)"
+          DEVICE_APP="build/DerivedData/Build/Products/Debug-iphoneos/LineaSmartLock.app"
           test -n "$DEVICE_APP"
           WATCH_INFO="$DEVICE_APP/Watch/LineaWatchApp.app/Info.plist"
           test -f "$WATCH_INFO"

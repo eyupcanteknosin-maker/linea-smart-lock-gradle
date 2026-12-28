@@ -3,22 +3,22 @@ import SwiftUI
 struct ContentView: View {
     @EnvironmentObject private var vehicle: LineaBLEManager
     @State private var selected = 0
-    @State private var showLockConfirm = false
     @State private var showRestartConfirm = false
 
     var body: some View {
         ZStack {
             LinearGradient(colors: [Color(red: 0.035, green: 0.045, blue: 0.065), Color(red: 0.12, green: 0.025, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing).ignoresSafeArea()
-            TabView(selection: $selected) {
-                garage.tag(0)
-                radar.tag(1)
-                system.tag(2)
-                history.tag(3)
-                settings.tag(4)
+            Group {
+                switch selected {
+                case 1: radar
+                case 2: system
+                case 3: history
+                case 4: settings
+                default: garage
+                }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
-            VStack {
-                Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
                 HStack(spacing: 0) {
                     nav("car.side", "GARAJ", 0)
                     nav("dot.radiowaves.left.and.right", "RADAR", 1)
@@ -28,14 +28,11 @@ struct ContentView: View {
                 }
                 .padding(.vertical, 10)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-                .padding(.horizontal, 12).padding(.bottom, 5)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 4)
             }
         }
         .preferredColorScheme(.dark)
-        .confirmationDialog("Merkezi kilit tek tuşla tetiklenecek. Araç kilit durumunu bildirmez.", isPresented: $showLockConfirm) {
-            Button("KİLİDİ TETİKLE", role: .destructive) { vehicle.send("toggle") }
-            Button("Vazgeç", role: .cancel) {}
-        }
         .confirmationDialog("ESP32 yeniden başlatılsın mı?", isPresented: $showRestartConfirm) {
             Button("YENİDEN BAŞLAT", role: .destructive) { vehicle.send("restart") }
             Button("Vazgeç", role: .cancel) {}
@@ -71,7 +68,7 @@ struct ContentView: View {
                     }
                 }.cardStyle()
                 HStack(spacing: 12) {
-                    Button { showLockConfirm = true } label: {
+                    Button { vehicle.send("toggle") } label: {
                         VStack(spacing: 9) { Image(systemName: "lock.rotation").font(.system(size: 30)); Text("MERKEZİ KİLİT").font(.caption.bold()); Text(vehicle.lockEstimate).font(.caption2).foregroundStyle(.secondary) }
                             .frame(maxWidth: .infinity).padding(.vertical, 22)
                     }.buttonStyle(.borderedProminent).tint(.red).disabled(!vehicle.isConnected)

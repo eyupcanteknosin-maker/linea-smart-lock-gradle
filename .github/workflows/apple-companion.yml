@@ -14,7 +14,7 @@ on:
 
 concurrency:
   group: apple-companion-macos26-intel-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read

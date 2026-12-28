@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: apple-companion-xcode27-arm64-${{ github.ref }}
+  group: apple-companion-xcode26-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -21,8 +21,8 @@ permissions:
 
 jobs:
   build:
-    name: Build IPA (Xcode 27 · Apple Silicon)
-    runs-on: xcode-27
+    name: Build IPA (Xcode 26)
+    runs-on: xcode-26
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -45,15 +45,15 @@ jobs:
           path: |
             build/DerivedData
             ~/Library/Caches/org.swift.swiftpm
-          key: macos-arm64-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift', 'ios/LineaWatch/**/*.swift', 'ios/Shared/**/*.swift') }}
+          key: xcode26-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift', 'ios/LineaWatch/**/*.swift', 'ios/Shared/**/*.swift') }}
           restore-keys: |
-            macos-arm64-xcode-${{ steps.xcode.outputs.version }}-
+            xcode26-${{ steps.xcode.outputs.version }}-
 
       - name: Cache Python packages
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/pip
-          key: macos-arm64-pillow-v1
+          key: xcode26-pillow-v1
 
       - name: Prepare Xcode image assets
         shell: bash

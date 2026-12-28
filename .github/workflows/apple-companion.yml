@@ -155,6 +155,12 @@ jobs:
             /usr/libexec/PlistBuddy -c 'Add :UIBackgroundModes:0 string bluetooth-central' "$MAIN_INFO"
           fi
           /usr/libexec/PlistBuddy -c 'Print :NSBluetoothAlwaysUsageDescription' "$MAIN_INFO" | grep -q 'Bluetooth'
+          # Without a launch screen iOS runs the app in legacy scaled mode (the
+          # layout looks zoomed/overflowing). XcodeGen drops it, so restore it.
+          if ! /usr/libexec/PlistBuddy -c 'Print :UILaunchScreen' "$MAIN_INFO" >/dev/null 2>&1; then
+            /usr/libexec/PlistBuddy -c 'Add :UILaunchScreen dict' "$MAIN_INFO"
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :UILaunchScreen' "$MAIN_INFO"
           /usr/libexec/PlistBuddy -c 'Print :UIBackgroundModes' "$MAIN_INFO" | grep -q 'bluetooth-central'
           MAIN_BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$MAIN_INFO")"
           # iLoader re-signs the iPhone app under the bundle ID reported by its

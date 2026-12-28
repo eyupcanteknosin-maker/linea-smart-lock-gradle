@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: apple-companion-xcode26-${{ github.ref }}
+  group: apple-companion-macos26-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -21,18 +21,19 @@ permissions:
 
 jobs:
   build:
-    name: Build IPA (Xcode 26)
-    runs-on: xcode-26
+    name: Build IPA (Xcode 26 · macOS 26)
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Use preinstalled Xcode
+      - name: Select preinstalled Xcode 26
         id: xcode
         shell: bash
         run: |
           set -euo pipefail
+          sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
           xcode-select -p
           xcodebuild -version | tee /tmp/xcode-version.txt
           XCODE_VERSION="$(awk '/^Xcode / {print $2; exit}' /tmp/xcode-version.txt)"

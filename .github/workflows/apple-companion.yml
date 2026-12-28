@@ -22,8 +22,8 @@ permissions:
 jobs:
   build:
     name: Build IPA (Xcode 27 · Apple Silicon)
-    runs-on: xcode-27
-    timeout-minutes: 25
+    runs-on: macos-15
+    timeout-minutes: 5
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -117,7 +117,9 @@ jobs:
             -configuration Debug \
             -derivedDataPath build/DerivedData \
             -clonedSourcePackagesDirPath "$HOME/Library/Caches/org.swift.swiftpm" \
-            CODE_SIGNING_ALLOWED=NO build
+            CODE_SIGNING_ALLOWED=NO \
+            ONLY_ACTIVE_ARCH=YES \
+            COMPILER_INDEX_STORE_ENABLE=NO build
 
       - name: Verify WatchKit metadata and package unsigned IPA
         if: success()

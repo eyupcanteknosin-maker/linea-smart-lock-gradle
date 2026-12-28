@@ -6,37 +6,34 @@ struct ContentView: View {
     @State private var showRestartConfirm = false
 
     var body: some View {
-        GeometryReader { geometry in
-            ZStack {
-                LinearGradient(colors: [Color(red: 0.035, green: 0.045, blue: 0.065), Color(red: 0.12, green: 0.025, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .ignoresSafeArea()
-                Group {
-                    switch selected {
-                    case 1: radar
-                    case 2: system
-                    case 3: history
-                    case 4: settings
-                    default: garage
-                    }
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .top)
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    HStack(spacing: 0) {
-                        nav("car.side", "GARAJ", 0)
-                        nav("dot.radiowaves.left.and.right", "RADAR", 1)
-                        nav("cpu", "SİSTEM", 2)
-                        nav("clock.arrow.circlepath", "GEÇMİŞ", 3)
-                        nav("slider.horizontal.3", "AYAR", 4)
-                    }
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 4)
+        ZStack {
+            LinearGradient(colors: [Color(red: 0.035, green: 0.045, blue: 0.065), Color(red: 0.12, green: 0.025, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
+                .ignoresSafeArea()
+
+            Group {
+                switch selected {
+                case 1: radar
+                case 2: system
+                case 3: history
+                case 4: settings
+                default: garage
                 }
             }
-            .frame(width: geometry.size.width, height: geometry.size.height)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .ignoresSafeArea(.container, edges: .all)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack(spacing: 0) {
+                nav("car.side", "GARAJ", 0)
+                nav("dot.radiowaves.left.and.right", "RADAR", 1)
+                nav("cpu", "SİSTEM", 2)
+                nav("clock.arrow.circlepath", "GEÇMİŞ", 3)
+                nav("slider.horizontal.3", "AYAR", 4)
+            }
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .preferredColorScheme(.dark)
         .confirmationDialog("ESP32 yeniden başlatılsın mı?", isPresented: $showRestartConfirm) {

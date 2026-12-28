@@ -4,4 +4,5 @@
 <key>CFBundleDisplayName</key><string>Linea Smart Lock</string>
 <key>NSBluetoothAlwaysUsageDescription</key><string>Aracınızdaki Linea_ ESP32 cihazına bağlanmak için Bluetooth kullanılır.</string>
 <key>UIBackgroundModes</key><array><string>bluetooth-central</string></array>
+<key>UILaunchScreen</key><dict/>
 </dict></plist>

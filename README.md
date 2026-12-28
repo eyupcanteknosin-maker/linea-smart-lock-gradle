@@ -4,7 +4,7 @@ Android source is stored directly in this repository:
 
 - `app/` — Android application, Kotlin source, manifest and resources
 - `gradle/wrapper/` — Gradle wrapper
-- `kilit_linea.ino` — ESP32 firmware
+- `linea_kilit.ino` — ESP32 firmware
 
 The Android project is built directly from these folders. No source ZIP is required.
 

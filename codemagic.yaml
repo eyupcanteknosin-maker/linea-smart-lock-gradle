@@ -8,7 +8,6 @@ workflows:
     triggering:
       events:
         - push
-        - workflow_dispatch
       branch_patterns:
         - pattern: ios-full-parity
           include: true

@@ -13,17 +13,17 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: apple-companion-macos26-intel-${{ github.ref }}
-  cancel-in-progress: false
+  group: apple-companion-xcode27-arm64-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build IPA (macOS 26 Intel · cached)
-    runs-on: macos-26-intel
-    timeout-minutes: 20
+    name: Build IPA (Xcode 27 · Apple Silicon)
+    runs-on: xcode-27
+    timeout-minutes: 25
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -117,9 +117,7 @@ jobs:
             -configuration Debug \
             -derivedDataPath build/DerivedData \
             -clonedSourcePackagesDirPath "$HOME/Library/Caches/org.swift.swiftpm" \
-            CODE_SIGNING_ALLOWED=NO \
-            ONLY_ACTIVE_ARCH=YES \
-            COMPILER_INDEX_STORE_ENABLE=NO build
+            CODE_SIGNING_ALLOWED=NO build
 
       - name: Verify WatchKit metadata and package unsigned IPA
         if: success()

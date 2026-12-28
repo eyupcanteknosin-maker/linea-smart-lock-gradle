@@ -7,6 +7,7 @@ struct ContentView: View {
 
     var body: some View {
         ZStack {
+            // Arka plan, çentik ve home-indicator alanları dahil tüm ekranı kaplar.
             LinearGradient(colors: [Color(red: 0.035, green: 0.045, blue: 0.065), Color(red: 0.12, green: 0.025, blue: 0.04)], startPoint: .topLeading, endPoint: .bottomTrailing)
                 .ignoresSafeArea()
 
@@ -21,6 +22,7 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             HStack(spacing: 0) {
                 nav("car.side", "GARAJ", 0)
@@ -29,9 +31,11 @@ struct ContentView: View {
                 nav("clock.arrow.circlepath", "GEÇMİŞ", 3)
                 nav("slider.horizontal.3", "AYAR", 4)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 16)
             .padding(.vertical, 10)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 0)
             .padding(.bottom, 4)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -88,7 +92,7 @@ struct ContentView: View {
                 }
                 HStack { metric("YAZILIM", vehicle.firmware); metric("KİLİT TAHMİNİ", vehicle.lockEstimate); metric("DÖRTLÜ", vehicle.hazard) }
                 Text("Kilit ve dörtlü bilgisi araçtan okunmaz; ESP32'nin son komutuna dayalı tahmindir.").font(.caption2).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(.horizontal, 15).padding(.top, 12).padding(.bottom, 100)
+            }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
     }
 
@@ -212,13 +216,23 @@ struct ContentView: View {
             Spacer()
             Circle().fill(vehicle.isConnected ? .green : .orange).frame(width: 8, height: 8)
             Text(vehicle.isConnected ? "ONLINE" : "OFFLINE").font(.caption2.bold()).foregroundStyle(vehicle.isConnected ? .green : .orange)
-        }.padding(.horizontal, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
     private func nav(_ icon: String, _ title: String, _ index: Int) -> some View {
         Button { withAnimation(.easeInOut(duration: 0.2)) { selected = index } } label: {
-            VStack(spacing: 4) { Image(systemName: icon).font(.system(size: 16, weight: .semibold)); Text(title).font(.system(size: 8, weight: .bold)) }
-                .foregroundStyle(selected == index ? .red : .secondary).frame(maxWidth: .infinity)
-        }.buttonStyle(.plain)
+            VStack(spacing: 4) {
+                Image(systemName: icon).font(.system(size: 16, weight: .semibold))
+                Text(title).font(.system(size: 8, weight: .bold)).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(selected == index ? .red : .secondary)
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
     private func metric(_ name: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 5) { Text(name).font(.system(size: 9, weight: .bold)).tracking(1).foregroundStyle(.secondary); Text(value).font(.system(size: 14, weight: .bold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.7) }

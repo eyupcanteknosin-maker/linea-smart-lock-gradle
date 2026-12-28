@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: apple-companion-xcode27-arm64-${{ github.ref }}
+  group: apple-companion-macos-${{ github.ref }}
   cancel-in-progress: true
 
 permissions:
@@ -22,8 +22,8 @@ permissions:
 
 jobs:
   build:
-    name: Build IPA (Xcode 27 · Apple Silicon)
-    runs-on: xcode-27
+    name: Build IPA (macOS · Xcode)
+    runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - name: Checkout

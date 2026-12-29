@@ -11,6 +11,7 @@ on:
       - 'build.gradle'
       - 'settings.gradle'
       - 'gradlew'
+      - 'linea_kilit.ino'
       - '.github/workflows/gpio-feature-validation.yml'
 
 permissions:
@@ -34,3 +35,44 @@ jobs:
 
       - name: Build Android debug APK
         run: bash gradlew assembleDebug
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineaSmartLock-Android-APK
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  esp32-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Arduino CLI
+        uses: arduino/setup-arduino-cli@v2
+
+      - name: Install ESP32 platform
+        run: |
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+
+      - name: Compile ESP32 firmware
+        run: |
+          mkdir -p firmware/linea_kilit
+          cp linea_kilit.ino firmware/linea_kilit/linea_kilit.ino
+          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/linea_kilit
+
+      - name: Package firmware binary
+        run: |
+          mkdir -p build-artifacts/firmware
+          cp firmware/linea_kilit/build/esp32.esp32.esp32/linea_kilit.ino.bin build-artifacts/firmware/LineaSmartAccess-9.0.4.bin
+
+      - name: Upload ESP32 firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineaSmartAccess-ESP32-Firmware
+          path: build-artifacts/firmware/*.bin
+          if-no-files-found: error
+          retention-days: 14

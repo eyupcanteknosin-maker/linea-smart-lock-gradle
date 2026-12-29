@@ -561,8 +561,22 @@ void processCommand(String command) {
       String value = colon < 0 ? "" : command.substring(colon + 1);
       value.trim();
       bool valid = true;
-      if (field.endsWith("_name")) {
-        if (value.length() == 0 || value.length() > 20 || value.indexOf(';') >= 0) valid = false;
+      if (field.endsWith("_config")) {
+        const int c1 = value.indexOf(',');
+        const int c2 = c1 < 0 ? -1 : value.indexOf(',', c1 + 1);
+        const int c3 = c2 < 0 ? -1 : value.indexOf(',', c2 + 1);
+        if (c1 <= 0 || c2 <= c1 || c3 <= c2) valid = false;
+        else {
+          String name = value.substring(0, c1);
+          int pulse = value.substring(c1 + 1, c2).toInt();
+          int repeat = value.substring(c2 + 1, c3).toInt();
+          int interval = value.substring(c3 + 1).toInt();
+          if (name.length() == 0 || name.length() > 20 || name.indexOf(';') >= 0 || name.indexOf(',') >= 0 ||
+              pulse < 50 || pulse > 3000 || repeat < 1 || repeat > 10 || interval < 50 || interval > 5000) valid = false;
+          else { output.name = name; output.pulseMs = (uint16_t)pulse; output.repeatCount = (uint8_t)repeat; output.intervalMs = (uint16_t)interval; }
+        }
+      } else if (field.endsWith("_name")) {
+        if (value.length() == 0 || value.length() > 20 || value.indexOf(';') >= 0 || value.indexOf(',') >= 0) valid = false;
         else output.name = value;
       } else if (field.endsWith("_pulse_ms")) {
         int v = value.toInt(); if (v < 50 || v > 3000) valid = false; else output.pulseMs = v;

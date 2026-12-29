@@ -255,6 +255,17 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun editHornConfig(unlocking: Boolean) {
+        val pulse=if(unlocking) st.hornUnlockPulseMs else st.hornLockPulseMs; val repeat=if(unlocking) st.hornUnlockRepeat else st.hornLockRepeat; val interval=if(unlocking) st.hornUnlockIntervalMs else st.hornLockIntervalMs
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),0)}
+        fun field(label:String,help:String,value:Int):EditText { panel.addView(tv(label,13f,p.ink,fBold)); panel.addView(tv(help,11.5f,p.muted)); return EditText(this).apply{setText(value.toString());isSingleLine=true;inputType=InputType.TYPE_CLASS_NUMBER;setPadding(dp(12),dp(8),dp(12),dp(8));panel.addView(this)} }
+        val pIn=field("Korna darbe süresi (ms)","Her basışın süresi · 50–3000 ms",pulse); val rIn=field("Korna sayısı","0 veya 1 = tek korna · 2–10 = toplam korna",repeat); val iIn=field("Kornalar arası bekleme (ms)","Sessizlik süresi · 50–5000 ms",interval)
+        AlertDialog.Builder(this).setTitle(if(unlocking) "Kilit açma korna ayarı" else "Kilitleme korna ayarı").setView(panel).setNegativeButton("Vazgeç",null).setPositiveButton("ESP32'ye kaydet"){_,_->
+          val p=pIn.text.toString().toIntOrNull(); val r=rIn.text.toString().toIntOrNull(); val i=iIn.text.toString().toIntOrNull()
+          if(p==null||p !in 50..3000||r==null||r !in 0..10||i==null||i !in 50..5000) toast("Geçersiz korna ayarı.") else send("horn_${if(unlocking) "unlock" else "lock"}_cfg:$p,$r,$i")
+        }.show()
+    }
+
     private fun editAuxGpio(pin: Int) {
         val name = when (pin) { 14 -> "KORNA"; 13 -> st.gpio13Name; else -> st.gpio12Name }
         val pulse = when (pin) { 14 -> st.gpio14PulseMs; 13 -> st.gpio13PulseMs; else -> st.gpio12PulseMs }
@@ -2524,7 +2535,8 @@ class MainActivity : Activity() {
         val hornUnlockRow = hrow(); hornUnlockRow.put(tv("Kilit açmada çal", 14f, p.ink), w = 0, weight = 1f)
         hornUnlockRow.put(toggle(st.hornOnUnlock, p.ok) { v -> send("horn:${if (st.hornEnabled) 1 else 0},${if (st.hornOnLock) 1 else 0},${if (v) 1 else 0}"); true }, w = WRAP)
         hornCard.put(hornUnlockRow, top = 8)
-        hornCard.put(button("Süre ve tekrar ayarları", h = 42) { editAuxGpio(14) }, top = 12)
+        hornCard.put(button("Kilitleme korna ayarı", h = 42) { editHornConfig(false) }, top = 12)
+        hornCard.put(button("Kilit açma korna ayarı", h = 42) { editHornConfig(true) }, top = 8)
         c.put(hornCard, top = 12)
 
         // Basılı tutma süresi

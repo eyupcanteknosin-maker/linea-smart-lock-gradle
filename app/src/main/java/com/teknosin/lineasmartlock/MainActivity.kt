@@ -256,7 +256,7 @@ class MainActivity : Activity() {
     }
 
     private fun editAuxGpio(pin: Int) {
-        val name = when (pin) { 14 -> st.gpio14Name; 13 -> st.gpio13Name; else -> st.gpio12Name }
+        val name = when (pin) { 14 -> "KORNA"; 13 -> st.gpio13Name; else -> st.gpio12Name }
         val pulse = when (pin) { 14 -> st.gpio14PulseMs; 13 -> st.gpio13PulseMs; else -> st.gpio12PulseMs }
         val repeat = when (pin) { 14 -> st.gpio14Repeat; 13 -> st.gpio13Repeat; else -> st.gpio12Repeat }
         val interval = when (pin) { 14 -> st.gpio14IntervalMs; 13 -> st.gpio13IntervalMs; else -> st.gpio12IntervalMs }
@@ -274,7 +274,7 @@ class MainActivity : Activity() {
         val pulseInput = field("Darbe süresi (ms)", "Çıkışın her tetiklemede aktif kalacağı süre · 50–3000 ms", pulse.toString(), InputType.TYPE_CLASS_NUMBER)
         val repeatInput = field("Tekrar sayısı", "0 = tekrar yok, tek tetik · 1 = tek darbe · 2–10 = toplam darbe sayısı", repeat.toString(), InputType.TYPE_CLASS_NUMBER)
         val intervalInput = field("Darbeler arası bekleme (ms)", "Bir darbe bittikten sonraki darbe başlamadan beklenecek süre · 50–5000 ms", interval.toString(), InputType.TYPE_CLASS_NUMBER)
-        AlertDialog.Builder(this).setTitle("GPIO $pin · Buton ayarları").setView(panel)
+        AlertDialog.Builder(this).setTitle(if (pin == 14) "Korna süresi ve tekrar" else "GPIO $pin · Buton ayarları").setView(panel)
             .setNegativeButton("Vazgeç", null)
             .setPositiveButton("ESP32'ye kaydet") { _, _ ->
                 val n = nameInput.text.toString().trim()
@@ -1545,7 +1545,7 @@ class MainActivity : Activity() {
 
         c.put(tv("Ek kontroller", 17f, p.ink, fBold), top = 20)
         val gpioRow = hrow()
-        val gpio14Button = button(st.gpio14Name, BtnStyle.SECONDARY, h = 50) { send("gpio14_pulse") }
+        val gpio14Button = button("KORNA", BtnStyle.SECONDARY, h = 50) { send("gpio14_pulse") }
         val gpio13Button = button(st.gpio13Name, BtnStyle.SECONDARY, h = 50) { send("gpio13_pulse") }
         val gpio12Button = button(st.gpio12Name, BtnStyle.SECONDARY, h = 50) { send("gpio12_pulse") }
         gpioRow.put(gpio14Button, w = 0, weight = 1f)
@@ -1553,7 +1553,7 @@ class MainActivity : Activity() {
         gpioRow.put(gpio12Button, w = 0, weight = 1f, left = 6)
         c.put(gpioRow, top = 10)
         bind {
-            (gpio14Button.tag as? TextView)?.text = st.gpio14Name
+            (gpio14Button.tag as? TextView)?.text = "KORNA"
             (gpio13Button.tag as? TextView)?.text = st.gpio13Name
             (gpio12Button.tag as? TextView)?.text = st.gpio12Name
             gpio14Button.isEnabled = st.connected
@@ -2501,14 +2501,32 @@ class MainActivity : Activity() {
 
         val gpioAdvanced = card(18, 22)
         gpioAdvanced.put(tv("Gelişmiş · GPIO yönetimi", 17f, p.ink, fBold))
-        gpioAdvanced.put(tv("Ana ekrandaki üç ek butonun adı, darbe süresi ve tekrar düzeni.", 13f, p.muted), top = 4)
+        gpioAdvanced.put(tv("Korna ve yardımcı çıkışları tek bir düzenli bölümden yönetin.", 13f, p.muted), top = 4)
         val gpioSettingsRow = hrow()
-        gpioSettingsRow.put(button("GPIO 14", h = 44) { editAuxGpio(14) }, w = 0, weight = 1f)
+        gpioSettingsRow.put(button("Korna", h = 44) { editAuxGpio(14) }, w = 0, weight = 1f)
         gpioSettingsRow.put(button("GPIO 13", h = 44) { editAuxGpio(13) }, w = 0, weight = 1f, left = 7)
         gpioSettingsRow.put(button("GPIO 12", h = 44) { editAuxGpio(12) }, w = 0, weight = 1f, left = 7)
         gpioAdvanced.put(gpioSettingsRow, top = 12)
         gpioAdvanced.put(tv("Ayarlar ESP32 belleğine yazılır; Android ve iPhone aynı değerleri kullanır.", 12f, p.faint), top = 8)
         c.put(gpioAdvanced, top = 12)
+
+        val hornCard = card(18, 22)
+        hornCard.put(tv("Korna uyarısı", 17f, p.ink, fBold))
+        hornCard.put(tv("Merkezi kilitleme sırasında sesli uyarı. Dörtlü ayarlarından bağımsızdır.", 13f, p.muted), top = 4)
+        val hornEnabledRow = hrow(); val hornEnabledCol = vcol()
+        hornEnabledCol.put(tv("Otomatik korna", 14f, p.ink, fMed))
+        hornEnabledCol.put(tv("Kapalıyken kilit işlemleri sessiz kalır.", 12f, p.faint), top = 2)
+        hornEnabledRow.put(hornEnabledCol, w = 0, weight = 1f)
+        hornEnabledRow.put(toggle(st.hornEnabled, p.ok) { v -> send("horn:${if (v) 1 else 0},${if (st.hornOnLock) 1 else 0},${if (st.hornOnUnlock) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornEnabledRow, top = 10)
+        val hornLockRow = hrow(); hornLockRow.put(tv("Kilitlemede çal", 14f, p.ink), w = 0, weight = 1f)
+        hornLockRow.put(toggle(st.hornOnLock, p.ok) { v -> send("horn:${if (st.hornEnabled) 1 else 0},${if (v) 1 else 0},${if (st.hornOnUnlock) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornLockRow, top = 10)
+        val hornUnlockRow = hrow(); hornUnlockRow.put(tv("Kilit açmada çal", 14f, p.ink), w = 0, weight = 1f)
+        hornUnlockRow.put(toggle(st.hornOnUnlock, p.ok) { v -> send("horn:${if (st.hornEnabled) 1 else 0},${if (st.hornOnLock) 1 else 0},${if (v) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornUnlockRow, top = 8)
+        hornCard.put(button("Süre ve tekrar ayarları", h = 42) { editAuxGpio(14) }, top = 12)
+        c.put(hornCard, top = 12)
 
         // Basılı tutma süresi
         val hd = card(18, 22)

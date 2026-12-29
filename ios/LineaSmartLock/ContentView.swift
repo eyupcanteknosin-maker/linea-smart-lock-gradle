@@ -18,6 +18,12 @@ struct ContentView: View {
     @State private var gpio12PulseDraft = 150
     @State private var gpio12RepeatDraft = 1
     @State private var gpio12IntervalDraft = 300
+    @State private var hornLockPulseDraft = 150
+    @State private var hornLockRepeatDraft = 2
+    @State private var hornLockIntervalDraft = 300
+    @State private var hornUnlockPulseDraft = 150
+    @State private var hornUnlockRepeatDraft = 1
+    @State private var hornUnlockIntervalDraft = 300
 
     var body: some View {
         ZStack {
@@ -190,11 +196,17 @@ struct ContentView: View {
             Form {
                 gpioConfigSection(pin: 13, name: $gpio13NameDraft, pulse: $gpio13PulseDraft, repeatCount: $gpio13RepeatDraft, interval: $gpio13IntervalDraft)
                 gpioConfigSection(pin: 12, name: $gpio12NameDraft, pulse: $gpio12PulseDraft, repeatCount: $gpio12RepeatDraft, interval: $gpio12IntervalDraft)
-                Section("Korna · GPIO 14") {
-                    stepper("Çalma süresi (ms)", value: vehicle.gpio14PulseMs, range: 50...3000, step: 50, command: "gpio14_pulse_ms")
-                    stepper("Tekrar sayısı", value: vehicle.gpio14Repeat, range: 0...10, command: "gpio14_repeat")
-                    stepper("Tekrar aralığı (ms)", value: vehicle.gpio14IntervalMs, range: 50...5000, step: 50, command: "gpio14_interval_ms")
-                    Text("0 tekrar değeri tek kısa korna darbesi anlamına gelir.").font(.footnote).foregroundStyle(.secondary)
+                Section("Kilitleme korna ayarı") {
+                    Stepper("Darbe süresi: \(hornLockPulseDraft) ms", value: $hornLockPulseDraft, in: 50...3000, step: 50)
+                    Stepper("Korna sayısı: \(hornLockRepeatDraft)", value: $hornLockRepeatDraft, in: 0...10)
+                    Stepper("Aralık: \(hornLockIntervalDraft) ms", value: $hornLockIntervalDraft, in: 50...5000, step: 50)
+                    Button("Kilitleme ayarını ESP32'ye kaydet") { vehicle.send("horn_lock_cfg:\(hornLockPulseDraft),\(hornLockRepeatDraft),\(hornLockIntervalDraft)") }
+                }
+                Section("Kilit açma korna ayarı") {
+                    Stepper("Darbe süresi: \(hornUnlockPulseDraft) ms", value: $hornUnlockPulseDraft, in: 50...3000, step: 50)
+                    Stepper("Korna sayısı: \(hornUnlockRepeatDraft)", value: $hornUnlockRepeatDraft, in: 0...10)
+                    Stepper("Aralık: \(hornUnlockIntervalDraft) ms", value: $hornUnlockIntervalDraft, in: 50...5000, step: 50)
+                    Button("Kilit açma ayarını ESP32'ye kaydet") { vehicle.send("horn_unlock_cfg:\(hornUnlockPulseDraft),\(hornUnlockRepeatDraft),\(hornUnlockIntervalDraft)") }
                 }
                 Section { Text("GPIO 14 röle kartında aktif-LOW; GPIO 13 ve GPIO 12 transistör çıkışıdır. GPIO12 için harici 10k pulldown gerekir.").font(.footnote).foregroundStyle(.secondary) }
             }
@@ -203,6 +215,8 @@ struct ContentView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { showGPIOManagement = false } } }
             .onAppear {
                 gpio13NameDraft = vehicle.gpio13Name; gpio13PulseDraft = vehicle.gpio13PulseMs; gpio13RepeatDraft = vehicle.gpio13Repeat; gpio13IntervalDraft = vehicle.gpio13IntervalMs
+                hornLockPulseDraft=vehicle.hornLockPulseMs; hornLockRepeatDraft=vehicle.hornLockRepeat; hornLockIntervalDraft=vehicle.hornLockIntervalMs
+                hornUnlockPulseDraft=vehicle.hornUnlockPulseMs; hornUnlockRepeatDraft=vehicle.hornUnlockRepeat; hornUnlockIntervalDraft=vehicle.hornUnlockIntervalMs
                 gpio12NameDraft = vehicle.gpio12Name; gpio12PulseDraft = vehicle.gpio12PulseMs; gpio12RepeatDraft = vehicle.gpio12Repeat; gpio12IntervalDraft = vehicle.gpio12IntervalMs
             }
         }

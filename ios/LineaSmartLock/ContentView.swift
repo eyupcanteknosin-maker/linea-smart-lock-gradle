@@ -4,6 +4,8 @@ struct ContentView: View {
     @EnvironmentObject private var vehicle: LineaBLEManager
     @State private var selected = 0
     @State private var showRestartConfirm = false
+    @State private var gpio13Draft = "GPIO 13"
+    @State private var gpio12Draft = "GPIO 12"
 
     var body: some View {
         ZStack {
@@ -142,6 +144,38 @@ struct ContentView: View {
                     }
                     Button { showRestartConfirm = true } label: { Label("ESP32 YENİDEN BAŞLAT", systemImage: "restart").frame(maxWidth: .infinity).padding(10) }.buttonStyle(.bordered).tint(.red)
                 }.cardStyle()
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("EK GPIO KONTROLLERİ").font(.headline.bold())
+                    HStack(spacing: 10) {
+                        auxGPIOButton(vehicle.gpio13Name, pin: "GPIO 13", command: "gpio13_pulse")
+                        auxGPIOButton(vehicle.gpio12Name, pin: "GPIO 12", command: "gpio12_pulse")
+                    }
+                    HStack(spacing: 8) {
+                        TextField("GPIO 13 adı", text: $gpio13Draft)
+                            .textFieldStyle(.roundedBorder)
+                            .textInputAutocapitalization(.words)
+                        Button("KAYDET") { saveAuxGPIOName(13, gpio13Draft) }
+                            .buttonStyle(.bordered)
+                            .disabled(!vehicle.isConnected)
+                    }
+                    HStack(spacing: 8) {
+                        TextField("GPIO 12 adı", text: $gpio12Draft)
+                            .textFieldStyle(.roundedBorder)
+                            .textInputAutocapitalization(.words)
+                        Button("KAYDET") { saveAuxGPIOName(12, gpio12Draft) }
+                            .buttonStyle(.bordered)
+                            .disabled(!vehicle.isConnected)
+                    }
+                    Text("Adlar ESP32 belleğine kaydedilir ve Android/iPhone arasında ortak kullanılır. Her basış 350 ms kısa darbedir.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                }
+                .cardStyle()
+                .onAppear {
+                    gpio13Draft = vehicle.gpio13Name
+                    gpio12Draft = vehicle.gpio12Name
+                }
+                .onChange(of: vehicle.gpio13Name) { value in gpio13Draft = value }
+                .onChange(of: vehicle.gpio12Name) { value in gpio12Draft = value }
                 VStack(alignment: .leading, spacing: 10) {
                     Text("SON ESP32 OLAYI").font(.headline.bold())
                     Text(vehicle.lastEvent.isEmpty ? "Henüz olay alınmadı" : vehicle.lastEvent).font(.subheadline)
@@ -149,6 +183,26 @@ struct ContentView: View {
                 }.cardStyle()
             }.frame(maxWidth: .infinity).padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 20)
         }
+    }
+
+    private func auxGPIOButton(_ title: String, pin: String, command: String) -> some View {
+        Button { vehicle.send(command) } label: {
+            VStack(spacing: 6) {
+                Image(systemName: "bolt.fill").font(.title3)
+                Text(title).font(.caption.bold()).lineLimit(2).minimumScaleFactor(0.75)
+                Text(pin).font(.caption2).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 76)
+            .padding(.vertical, 8)
+        }
+        .buttonStyle(.bordered)
+        .disabled(!vehicle.isConnected)
+    }
+
+    private func saveAuxGPIOName(_ pin: Int, _ raw: String) {
+        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, !name.contains(";"), name.utf8.count <= 20 else { return }
+        vehicle.send("gpio\(pin)_name:\(name)")
     }
 
     private var history: some View {

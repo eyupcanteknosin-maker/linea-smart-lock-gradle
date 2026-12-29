@@ -27,6 +27,8 @@ class DeviceState {
     var uptime = "—"
     var heap = "—"
     var firmware = "—"
+    var gpio13Name = "GPIO 13"
+    var gpio12Name = "GPIO 12"
     var message = ""
     var lockEventAt = 0L                       // son kilit/açma olayının zamanı
     var lockEventState = LockEstimate.UNKNOWN
@@ -113,6 +115,8 @@ class DeviceState {
                     "UPTIME" -> uptime = formatUptime(v.toLongOrNull() ?: 0L)
                     "HEAP" -> heap = v.toLongOrNull()?.let { "${it / 1024} KB" } ?: "—"
                     "FW" -> firmware = v
+                    "GPIO13_NAME" -> gpio13Name = v.ifBlank { "GPIO 13" }
+                    "GPIO12_NAME" -> gpio12Name = v.ifBlank { "GPIO 12" }
                     else -> {}
                 }
             }
@@ -350,6 +354,10 @@ class DemoEngine(
     fun command(cmd: String) {
         if (!connected) return
         when {
+            cmd.startsWith("gpio13_name:") -> { gpio13Name = cmd.substringAfter(":").ifBlank { "GPIO 13" }; setEvent("GPIO13 adı: $gpio13Name") }
+            cmd.startsWith("gpio12_name:") -> { gpio12Name = cmd.substringAfter(":").ifBlank { "GPIO 12" }; setEvent("GPIO12 adı: $gpio12Name") }
+            cmd == "gpio13_pulse" -> setEvent("$gpio13Name tetiklendi (demo)")
+            cmd == "gpio12_pulse" -> setEvent("$gpio12Name tetiklendi (demo)")
             cmd == "toggle" -> {
                 lock = if (lock == "ACIK") "KILITLI" else "ACIK"
                 flashHazard(if (lock == "ACIK") flashOpen else flashLock)

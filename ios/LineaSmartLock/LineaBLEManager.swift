@@ -42,7 +42,10 @@ final class LineaBLEManager: NSObject, ObservableObject {
     @Published private(set) var fullPower = true
     @Published private(set) var hazPress = 300
     @Published private(set) var hazDelay = 0
-    @Published private(set) var gpio14Name = "GPIO 14"
+    @Published private(set) var hornEnabled = false
+    @Published private(set) var hornOnLock = true
+    @Published private(set) var hornOnUnlock = true
+    @Published private(set) var gpio14Name = "KORNA"
     @Published private(set) var gpio13Name = "GPIO 13"
     @Published private(set) var gpio12Name = "GPIO 12"
     @Published private(set) var gpio14PulseMs = 150
@@ -196,6 +199,9 @@ final class LineaBLEManager: NSObject, ObservableObject {
             case "FAR": far = Int(value) ?? far
             case "EVENT": lastEvent = value; parsedEvent = value
             case "EVENT_ID": eventID = value; parsedEventID = value
+            case "HORN":
+                let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                if parts.count == 3 { hornEnabled = parts[0] == "1"; hornOnLock = parts[1] == "1"; hornOnUnlock = parts[2] == "1" }
             case "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG":
                 let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
                 if parts.count == 4 {

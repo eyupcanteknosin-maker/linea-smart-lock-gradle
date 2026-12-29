@@ -255,6 +255,28 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun editAuxGpioName(pin: Int) {
+        val current = if (pin == 13) st.gpio13Name else st.gpio12Name
+        val input = EditText(this).apply {
+            setText(current)
+            hint = "Buton adı"
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+        }
+        AlertDialog.Builder(this)
+            .setTitle("GPIO $pin buton adı")
+            .setView(input)
+            .setNegativeButton("Vazgeç", null)
+            .setPositiveButton("Kaydet") { _, _ ->
+                val name = input.text.toString().trim()
+                if (name.isBlank() || name.contains(59.toChar()) || name.toByteArray(Charsets.UTF_8).size > 20) {
+                    toast("Ad boş olamaz; en fazla 20 UTF-8 bayt olmalı.")
+                } else send("gpio${pin}_name:$name")
+            }
+            .show()
+    }
+
     private fun connect() { if (demo) engine.connect() else connectBle() }
     private fun disconnect() { if (demo) engine.disconnect() else stopBle() }
 
@@ -1905,6 +1927,28 @@ class MainActivity : Activity() {
             hzState.text = "Şu an: " + hazardText()
         }
 
+        // GPIO 13 / GPIO 12: independent momentary outputs; existing relay pins stay untouched.
+        val aux = card(18, 22)
+        aux.put(tv("EK GPIO KONTROLLERİ", 17f, p.ink, fBold))
+        aux.put(tv("İki bağımsız çıkış · kısa darbe", 12.5f, p.muted), top = 2)
+        val auxRow = hrow()
+        val gpio13Button = button(st.gpio13Name, BtnStyle.SECONDARY, h = 50) { send("gpio13_pulse") }
+        val gpio12Button = button(st.gpio12Name, BtnStyle.SECONDARY, h = 50) { send("gpio12_pulse") }
+        auxRow.put(gpio13Button, w = 0, weight = 1f)
+        auxRow.put(gpio12Button, w = 0, weight = 1f, left = 8)
+        aux.put(auxRow, top = 12)
+        val editAuxRow = hrow()
+        editAuxRow.put(button("GPIO 13 ADINI DEĞİŞTİR", h = 42) { editAuxGpioName(13) }, w = 0, weight = 1f)
+        editAuxRow.put(button("GPIO 12 ADINI DEĞİŞTİR", h = 42) { editAuxGpioName(12) }, w = 0, weight = 1f, left = 8)
+        aux.put(editAuxRow, top = 8)
+        aux.put(tv("Adlar ESP32 belleğine kaydedilir; Android ve iPhone aynı isimleri görür. Her basış 350 ms tetikler.", 12f, p.faint), top = 10)
+        bind {
+            (gpio13Button.tag as? TextView)?.text = st.gpio13Name
+            (gpio12Button.tag as? TextView)?.text = st.gpio12Name
+            gpio13Button.isEnabled = st.connected
+            gpio12Button.isEnabled = st.connected
+        }
+        c.put(aux, top = 12)
 
         // Wi-Fi
         val wc = card(18, 22)

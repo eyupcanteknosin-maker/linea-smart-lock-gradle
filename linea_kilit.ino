@@ -319,7 +319,6 @@ String makeStatus() {
   s += String(awayDelaySec); s += ","; s += String(lostLockMin); s += ",";
   s += fullPower ? "1," : "0,";
   s += String(hazardPressMs); s += ","; s += String(hazardStartDelayMs); s += ";";
-  s += "HORN:"; s += hornEnabled ? "1," : "0,"; s += hornOnLock ? "1," : "0,"; s += hornOnUnlock ? "1;" : "0;";
   s += "NEAR:"; s += String(nearRssi); s += ";";
   s += "FAR:"; s += String(farRssi); s += ";";
   s += "EVENT_ID:"; s += String(eventCounter); s += ";";
@@ -339,6 +338,7 @@ void publishStatus() {
     names += gpioOutputs[i].name + "," + String(gpioOutputs[i].pulseMs) + ",";
     names += String(gpioOutputs[i].repeatCount) + "," + String(gpioOutputs[i].intervalMs) + ";";
   }
+  names += "HORN:"; names += hornEnabled ? "1," : "0,"; names += hornOnLock ? "1," : "0,"; names += hornOnUnlock ? "1;" : "0;";
   commandCharacteristic->setValue(names.c_str());
   if (bleConnected) commandCharacteristic->notify();
   commandCharacteristic->setValue(status.c_str());

@@ -4,8 +4,19 @@ struct ContentView: View {
     @EnvironmentObject private var vehicle: LineaBLEManager
     @State private var selected = 0
     @State private var showRestartConfirm = false
-    @State private var gpio13Draft = "GPIO 13"
-    @State private var gpio12Draft = "GPIO 12"
+    @State private var showGPIOManagement = false
+    @State private var gpio14NameDraft = "GPIO 14"
+    @State private var gpio13NameDraft = "GPIO 13"
+    @State private var gpio12NameDraft = "GPIO 12"
+    @State private var gpio14PulseDraft = 150
+    @State private var gpio14RepeatDraft = 1
+    @State private var gpio14IntervalDraft = 300
+    @State private var gpio13PulseDraft = 150
+    @State private var gpio13RepeatDraft = 1
+    @State private var gpio13IntervalDraft = 300
+    @State private var gpio12PulseDraft = 150
+    @State private var gpio12RepeatDraft = 1
+    @State private var gpio12IntervalDraft = 300
 
     var body: some View {
         ZStack {
@@ -46,6 +57,7 @@ struct ContentView: View {
             Button("YENİDEN BAŞLAT", role: .destructive) { vehicle.send("restart") }
             Button("Vazgeç", role: .cancel) {}
         }
+        .sheet(isPresented: $showGPIOManagement) { gpioManagement }
     }
 
     private var garage: some View {
@@ -85,6 +97,11 @@ struct ContentView: View {
                         VStack(spacing: 9) { Image(systemName: "car.rear.waves.up").font(.system(size: 30)); Text("BAGAJ AÇ").font(.caption.bold()); Text("KISA DARBE").font(.caption2).foregroundStyle(.secondary) }
                             .frame(maxWidth: .infinity).padding(.vertical, 22)
                     }.buttonStyle(.bordered).disabled(!vehicle.isConnected)
+                }
+                HStack(spacing: 10) {
+                    auxGPIOButton(vehicle.gpio14Name, pin: "GPIO 14", command: "gpio14_pulse")
+                    auxGPIOButton(vehicle.gpio13Name, pin: "GPIO 13", command: "gpio13_pulse")
+                    auxGPIOButton(vehicle.gpio12Name, pin: "GPIO 12", command: "gpio12_pulse")
                 }
                 HStack(spacing: 12) {
                     Button { vehicle.send("hazard_toggle") } label: {
@@ -144,38 +161,6 @@ struct ContentView: View {
                     }
                     Button { showRestartConfirm = true } label: { Label("ESP32 YENİDEN BAŞLAT", systemImage: "restart").frame(maxWidth: .infinity).padding(10) }.buttonStyle(.bordered).tint(.red)
                 }.cardStyle()
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("EK GPIO KONTROLLERİ").font(.headline.bold())
-                    HStack(spacing: 10) {
-                        auxGPIOButton(vehicle.gpio13Name, pin: "GPIO 13", command: "gpio13_pulse")
-                        auxGPIOButton(vehicle.gpio12Name, pin: "GPIO 12", command: "gpio12_pulse")
-                    }
-                    HStack(spacing: 8) {
-                        TextField("GPIO 13 adı", text: $gpio13Draft)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.words)
-                        Button("KAYDET") { saveAuxGPIOName(13, gpio13Draft) }
-                            .buttonStyle(.bordered)
-                            .disabled(!vehicle.isConnected)
-                    }
-                    HStack(spacing: 8) {
-                        TextField("GPIO 12 adı", text: $gpio12Draft)
-                            .textFieldStyle(.roundedBorder)
-                            .textInputAutocapitalization(.words)
-                        Button("KAYDET") { saveAuxGPIOName(12, gpio12Draft) }
-                            .buttonStyle(.bordered)
-                            .disabled(!vehicle.isConnected)
-                    }
-                    Text("Adlar ESP32 belleğine kaydedilir ve Android/iPhone arasında ortak kullanılır. Her basış 350 ms kısa darbedir.")
-                        .font(.caption2).foregroundStyle(.secondary)
-                }
-                .cardStyle()
-                .onAppear {
-                    gpio13Draft = vehicle.gpio13Name
-                    gpio12Draft = vehicle.gpio12Name
-                }
-                .onChange(of: vehicle.gpio13Name) { value in gpio13Draft = value }
-                .onChange(of: vehicle.gpio12Name) { value in gpio12Draft = value }
                 VStack(alignment: .leading, spacing: 10) {
                     Text("SON ESP32 OLAYI").font(.headline.bold())
                     Text(vehicle.lastEvent.isEmpty ? "Henüz olay alınmadı" : vehicle.lastEvent).font(.subheadline)
@@ -199,10 +184,38 @@ struct ContentView: View {
         .disabled(!vehicle.isConnected)
     }
 
-    private func saveAuxGPIOName(_ pin: Int, _ raw: String) {
-        let name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, !name.contains(";"), name.utf8.count <= 20 else { return }
-        vehicle.send("gpio\(pin)_name:\(name)")
+    private var gpioManagement: some View {
+        NavigationStack {
+            Form {
+                gpioConfigSection(pin: 14, name: $gpio14NameDraft, pulse: $gpio14PulseDraft, repeatCount: $gpio14RepeatDraft, interval: $gpio14IntervalDraft)
+                gpioConfigSection(pin: 13, name: $gpio13NameDraft, pulse: $gpio13PulseDraft, repeatCount: $gpio13RepeatDraft, interval: $gpio13IntervalDraft)
+                gpioConfigSection(pin: 12, name: $gpio12NameDraft, pulse: $gpio12PulseDraft, repeatCount: $gpio12RepeatDraft, interval: $gpio12IntervalDraft)
+                Section { Text("GPIO 14 röle kartında aktif-LOW; GPIO 13 ve GPIO 12 transistör çıkışıdır. Çıkış polaritesi otomatik yönetilir.").font(.footnote).foregroundStyle(.secondary) }
+            }
+            .navigationTitle("GPIO Yönetimi")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { showGPIOManagement = false } } }
+            .onAppear {
+                gpio14NameDraft = vehicle.gpio14Name; gpio14PulseDraft = vehicle.gpio14PulseMs; gpio14RepeatDraft = vehicle.gpio14Repeat; gpio14IntervalDraft = vehicle.gpio14IntervalMs
+                gpio13NameDraft = vehicle.gpio13Name; gpio13PulseDraft = vehicle.gpio13PulseMs; gpio13RepeatDraft = vehicle.gpio13Repeat; gpio13IntervalDraft = vehicle.gpio13IntervalMs
+                gpio12NameDraft = vehicle.gpio12Name; gpio12PulseDraft = vehicle.gpio12PulseMs; gpio12RepeatDraft = vehicle.gpio12Repeat; gpio12IntervalDraft = vehicle.gpio12IntervalMs
+            }
+        }
+        .preferredColorScheme(.dark)
+    }
+
+    private func gpioConfigSection(pin: Int, name: Binding<String>, pulse: Binding<Int>, repeatCount: Binding<Int>, interval: Binding<Int>) -> some View {
+        Section("GPIO \\(pin)") {
+            TextField("Ana ekran buton adı", text: name).textInputAutocapitalization(.words)
+            Stepper("Darbe: \\(pulse.wrappedValue) ms", value: pulse, in: 50...3000, step: 50)
+            Stepper("Tekrar: \\(repeatCount.wrappedValue)", value: repeatCount, in: 1...10)
+            Stepper("Aralık: \\(interval.wrappedValue) ms", value: interval, in: 50...5000, step: 50)
+            Button("GPIO \\(pin) ayarlarını ESP32'ye kaydet") {
+                let clean = name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !clean.isEmpty, !clean.contains(","), !clean.contains(";"), clean.utf8.count <= 20 else { return }
+                vehicle.send("gpio\\(pin)_config:\\(clean),\\(pulse.wrappedValue),\\(repeatCount.wrappedValue),\\(interval.wrappedValue)")
+            }.disabled(!vehicle.isConnected)
+        }
     }
 
     private var history: some View {
@@ -252,6 +265,12 @@ struct ContentView: View {
                     stepper("Flaş gecikmesi (ms)", value: vehicle.hazDelay, range: 0...3000, step: 100, command: "hz_delay")
                     stepper("Flaş döngüsü (ms)", value: vehicle.hazCycle, range: 400...1200, step: 20, command: "hz_cycle")
                     Toggle("Tam güç profili", isOn: Binding(get: { vehicle.fullPower }, set: { vehicle.send("power:\($0 ? 1 : 0)") })).tint(.red)
+                }.cardStyle()
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("GELİŞMİŞ AYARLAR").font(.headline.bold())
+                    Button { showGPIOManagement = true } label: {
+                        Label("GPIO Yönetimi", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(.vertical, 10)
+                    }.buttonStyle(.bordered).disabled(!vehicle.isConnected)
                 }.cardStyle()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("DURUM VE YEDEK").font(.headline.bold())

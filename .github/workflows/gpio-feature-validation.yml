@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - feature/dual-aux-gpio
+      - feature/horn-alerts-polish
     paths:
       - 'app/**'
       - 'gradle/**'

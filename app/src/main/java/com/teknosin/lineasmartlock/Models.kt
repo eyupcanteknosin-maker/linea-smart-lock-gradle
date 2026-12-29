@@ -27,8 +27,18 @@ class DeviceState {
     var uptime = "—"
     var heap = "—"
     var firmware = "—"
+    var gpio14Name = "GPIO 14"
     var gpio13Name = "GPIO 13"
     var gpio12Name = "GPIO 12"
+    var gpio14PulseMs = 150
+    var gpio14Repeat = 1
+    var gpio14IntervalMs = 300
+    var gpio13PulseMs = 150
+    var gpio13Repeat = 1
+    var gpio13IntervalMs = 300
+    var gpio12PulseMs = 150
+    var gpio12Repeat = 1
+    var gpio12IntervalMs = 300
     var message = ""
     var lockEventAt = 0L                       // son kilit/açma olayının zamanı
     var lockEventState = LockEstimate.UNKNOWN
@@ -117,6 +127,20 @@ class DeviceState {
                     "FW" -> firmware = v
                     "GPIO13_NAME" -> gpio13Name = v.ifBlank { "GPIO 13" }
                     "GPIO12_NAME" -> gpio12Name = v.ifBlank { "GPIO 12" }
+                    "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG" -> {
+                        val a = v.split(',')
+                        if (a.size == 4) {
+                            val name = a[0].trim()
+                            val pulse = a[1].trim().toIntOrNull()
+                            val repeat = a[2].trim().toIntOrNull()
+                            val interval = a[3].trim().toIntOrNull()
+                            when (p[0].trim()) {
+                                "GPIO14_CFG" -> { gpio14Name = name.ifBlank { "GPIO 14" }; pulse?.let { gpio14PulseMs = it }; repeat?.let { gpio14Repeat = it }; interval?.let { gpio14IntervalMs = it } }
+                                "GPIO13_CFG" -> { gpio13Name = name.ifBlank { "GPIO 13" }; pulse?.let { gpio13PulseMs = it }; repeat?.let { gpio13Repeat = it }; interval?.let { gpio13IntervalMs = it } }
+                                "GPIO12_CFG" -> { gpio12Name = name.ifBlank { "GPIO 12" }; pulse?.let { gpio12PulseMs = it }; repeat?.let { gpio12Repeat = it }; interval?.let { gpio12IntervalMs = it } }
+                            }
+                        }
+                    }
                     else -> {}
                 }
             }

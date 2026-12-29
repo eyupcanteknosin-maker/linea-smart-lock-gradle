@@ -15,7 +15,7 @@ on:
       - '.github/workflows/gpio-feature-validation.yml'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-debug:
@@ -35,6 +35,60 @@ jobs:
 
       - name: Build Android debug APK
         run: bash gradlew assembleDebug
+
+      - name: Align and sign APK for in-app updates
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?Missing ANDROID_KEYSTORE_BASE64 secret}"
+          : "${KEYSTORE_PASSWORD:?Missing ANDROID_KEYSTORE_PASSWORD secret}"
+          : "${KEY_ALIAS:?Missing ANDROID_KEY_ALIAS secret}"
+          : "${KEY_PASSWORD:?Missing ANDROID_KEY_PASSWORD secret}"
+          keystore="$RUNNER_TEMP/linea-smart-lock.jks"
+          aligned_apk=app/build/outputs/apk/debug/app-debug-aligned.apk
+          signed_apk=app/build/outputs/apk/debug/LineaSmartLock.apk
+          trap 'rm -f "$keystore"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keystore"
+          chmod 600 "$keystore"
+          build_tools_dir="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          "$build_tools_dir/zipalign" -f -p 4 app/build/outputs/apk/debug/app-debug.apk "$aligned_apk"
+          "$build_tools_dir/apksigner" sign --ks "$keystore" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$signed_apk" "$aligned_apk"
+          "$build_tools_dir/apksigner" verify "$signed_apk"
+
+      - name: Create update manifest
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/LineaSmartLock.apk
+          sha256="$(sha256sum "$apk" | cut -d' ' -f1)"
+          version_code="$(grep -E 'versionCode[[:space:]]+' app/build.gradle | awk '{print $2}')"
+          version_name="$(sed -n "s/.*versionName '\\([^']*\\)'.*/\\1/p" app/build.gradle)"
+          python3 - "$version_code" "$version_name" "$sha256" "$GITHUB_REPOSITORY" > latest.json <<'PY'
+          import json, sys
+          code, name, digest, repo = sys.argv[1:]
+          print(json.dumps({
+              "versionCode": int(code),
+              "versionName": name,
+              "apkUrl": f"https://github.com/{repo}/releases/download/latest/LineaSmartLock.apk",
+              "sha256": digest,
+              "releaseNotes": "GPIO yardımcı çıkışları, Android/iOS eşleşmesi ve kararlılık iyileştirmeleri."
+          }, ensure_ascii=False, indent=2))
+          PY
+
+      - name: Publish signed APK and manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --target "$GITHUB_SHA" --title "Linea Smart Access - Latest" --notes "Güncel imzalı Android APK ve güncelleme manifesti."
+          fi
+          gh release upload latest app/build/outputs/apk/debug/LineaSmartLock.apk#LineaSmartLock.apk latest.json#latest.json --clobber
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4

@@ -1,3 +1,4 @@
+// CI trigger: Apple Silicon iOS validation.
 import SwiftUI
 
 struct ContentView: View {

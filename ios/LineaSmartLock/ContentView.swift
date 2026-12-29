@@ -99,7 +99,7 @@ struct ContentView: View {
                     }.buttonStyle(.bordered).disabled(!vehicle.isConnected)
                 }
                 HStack(spacing: 10) {
-                    auxGPIOButton(vehicle.gpio14Name, pin: "GPIO 14", command: "gpio14_pulse")
+                    auxGPIOButton("KORNA", pin: "GPIO 14", command: "gpio14_pulse")
                     auxGPIOButton(vehicle.gpio13Name, pin: "GPIO 13", command: "gpio13_pulse")
                     auxGPIOButton(vehicle.gpio12Name, pin: "GPIO 12", command: "gpio12_pulse")
                 }
@@ -187,16 +187,20 @@ struct ContentView: View {
     private var gpioManagement: some View {
         NavigationStack {
             Form {
-                gpioConfigSection(pin: 14, name: $gpio14NameDraft, pulse: $gpio14PulseDraft, repeatCount: $gpio14RepeatDraft, interval: $gpio14IntervalDraft)
                 gpioConfigSection(pin: 13, name: $gpio13NameDraft, pulse: $gpio13PulseDraft, repeatCount: $gpio13RepeatDraft, interval: $gpio13IntervalDraft)
                 gpioConfigSection(pin: 12, name: $gpio12NameDraft, pulse: $gpio12PulseDraft, repeatCount: $gpio12RepeatDraft, interval: $gpio12IntervalDraft)
-                Section { Text("GPIO 14 röle kartında aktif-LOW; GPIO 13 ve GPIO 12 transistör çıkışıdır. Çıkış polaritesi otomatik yönetilir.").font(.footnote).foregroundStyle(.secondary) }
+                Section("Korna · GPIO 14") {
+                    stepper("Çalma süresi (ms)", value: vehicle.gpio14PulseMs, range: 50...3000, step: 50, command: "gpio14_pulse_ms")
+                    stepper("Tekrar sayısı", value: vehicle.gpio14Repeat, range: 0...10, command: "gpio14_repeat")
+                    stepper("Tekrar aralığı (ms)", value: vehicle.gpio14IntervalMs, range: 50...5000, step: 50, command: "gpio14_interval_ms")
+                    Text("0 tekrar değeri tek kısa korna darbesi anlamına gelir.").font(.footnote).foregroundStyle(.secondary)
+                }
+                Section { Text("GPIO 14 röle kartında aktif-LOW; GPIO 13 ve GPIO 12 transistör çıkışıdır. GPIO12 için harici 10k pulldown gerekir.").font(.footnote).foregroundStyle(.secondary) }
             }
-            .navigationTitle("GPIO Yönetimi")
+            .navigationTitle("Yardımcı çıkışlar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { showGPIOManagement = false } } }
             .onAppear {
-                gpio14NameDraft = vehicle.gpio14Name; gpio14PulseDraft = vehicle.gpio14PulseMs; gpio14RepeatDraft = vehicle.gpio14Repeat; gpio14IntervalDraft = vehicle.gpio14IntervalMs
                 gpio13NameDraft = vehicle.gpio13Name; gpio13PulseDraft = vehicle.gpio13PulseMs; gpio13RepeatDraft = vehicle.gpio13Repeat; gpio13IntervalDraft = vehicle.gpio13IntervalMs
                 gpio12NameDraft = vehicle.gpio12Name; gpio12PulseDraft = vehicle.gpio12PulseMs; gpio12RepeatDraft = vehicle.gpio12Repeat; gpio12IntervalDraft = vehicle.gpio12IntervalMs
             }
@@ -269,6 +273,14 @@ struct ContentView: View {
                     stepper("Flaş gecikmesi (ms)", value: vehicle.hazDelay, range: 0...3000, step: 100, command: "hz_delay")
                     stepper("Flaş döngüsü (ms)", value: vehicle.hazCycle, range: 400...1200, step: 20, command: "hz_cycle")
                     Toggle("Tam güç profili", isOn: Binding(get: { vehicle.fullPower }, set: { vehicle.send("power:\($0 ? 1 : 0)") })).tint(.red)
+                }.cardStyle()
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("KORNA UYARISI", systemImage: "speaker.wave.2.fill").font(.headline.bold())
+                    Text("Kilit ve açma sırasında sesli uyarı. Dörtlü flaş ayarlarından bağımsız çalışır.").font(.caption).foregroundStyle(.secondary)
+                    Toggle("Otomatik korna", isOn: Binding(get: { vehicle.hornEnabled }, set: { vehicle.send("horn:\($0 ? 1 : 0),\(vehicle.hornOnLock ? 1 : 0),\(vehicle.hornOnUnlock ? 1 : 0)") })).tint(.red)
+                    Toggle("Kilitlemede çal", isOn: Binding(get: { vehicle.hornOnLock }, set: { vehicle.send("horn:\(vehicle.hornEnabled ? 1 : 0),\($0 ? 1 : 0),\(vehicle.hornOnUnlock ? 1 : 0)") })).tint(.red)
+                    Toggle("Kilit açmada çal", isOn: Binding(get: { vehicle.hornOnUnlock }, set: { vehicle.send("horn:\(vehicle.hornEnabled ? 1 : 0),\(vehicle.hornOnLock ? 1 : 0),\($0 ? 1 : 0)") })).tint(.red)
+                    Button { showGPIOManagement = true } label: { Label("Korna süresi ve tekrar ayarları", systemImage: "timer").frame(maxWidth: .infinity).padding(.vertical, 8) }.buttonStyle(.bordered)
                 }.cardStyle()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("GELİŞMİŞ AYARLAR").font(.headline.bold())

@@ -278,7 +278,7 @@ class MainActivity : Activity() {
                 val rep = repeatInput.text.toString().toIntOrNull()
                 val gap = intervalInput.text.toString().toIntOrNull()
                 if (n.isBlank() || n.contains(',') || n.contains(';') || n.toByteArray(Charsets.UTF_8).size > 20 ||
-                    pms !in 50..3000 || rep !in 1..10 || gap !in 50..5000) {
+                    pms == null || pms !in 50..3000 || rep == null || rep !in 1..10 || gap == null || gap !in 50..5000) {
                     toast("Ad veya değerler geçersiz. Süre 50–3000, tekrar 1–10, aralık 50–5000 olmalı.")
                 } else send("gpio${pin}_config:$n,$pms,$rep,$gap")
             }.show()

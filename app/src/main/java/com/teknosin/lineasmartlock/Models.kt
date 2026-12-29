@@ -36,6 +36,12 @@ class DeviceState {
     var gpio14PulseMs = 150
     var gpio14Repeat = 1
     var gpio14IntervalMs = 300
+    var hornLockPulseMs = 150
+    var hornLockRepeat = 2
+    var hornLockIntervalMs = 300
+    var hornUnlockPulseMs = 150
+    var hornUnlockRepeat = 1
+    var hornUnlockIntervalMs = 300
     var gpio13PulseMs = 150
     var gpio13Repeat = 1
     var gpio13IntervalMs = 300
@@ -129,6 +135,7 @@ class DeviceState {
                     "HEAP" -> heap = v.toLongOrNull()?.let { "${it / 1024} KB" } ?: "—"
                     "FW" -> firmware = v
                     "HORN" -> { val a = v.split(','); if (a.size == 3) { hornEnabled = a[0] == "1"; hornOnLock = a[1] == "1"; hornOnUnlock = a[2] == "1" } }
+                    "HORN_CFG" -> { val a=v.split(','); if(a.size==6) { a[0].toIntOrNull()?.let{hornLockPulseMs=it}; a[1].toIntOrNull()?.let{hornLockRepeat=it}; a[2].toIntOrNull()?.let{hornLockIntervalMs=it}; a[3].toIntOrNull()?.let{hornUnlockPulseMs=it}; a[4].toIntOrNull()?.let{hornUnlockRepeat=it}; a[5].toIntOrNull()?.let{hornUnlockIntervalMs=it} } }
                     "GPIO13_NAME" -> gpio13Name = v.ifBlank { "GPIO 13" }
                     "GPIO12_NAME" -> gpio12Name = v.ifBlank { "GPIO 12" }
                     "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG" -> {

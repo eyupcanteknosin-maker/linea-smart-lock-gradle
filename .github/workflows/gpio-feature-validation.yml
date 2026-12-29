@@ -62,7 +62,7 @@ jobs:
         run: |
           mkdir -p firmware/linea_kilit
           cp linea_kilit.ino firmware/linea_kilit/linea_kilit.ino
-          arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build-artifacts/firmware firmware/linea_kilit
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs --output-dir build-artifacts/firmware firmware/linea_kilit
           cp build-artifacts/firmware/linea_kilit.ino.bin build-artifacts/firmware/LineaSmartAccess-9.0.4.bin
 
       - name: Upload ESP32 firmware

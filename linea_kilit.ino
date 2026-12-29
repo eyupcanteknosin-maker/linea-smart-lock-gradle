@@ -116,12 +116,22 @@ uint32_t lastRssiAt = 0;
 uint32_t wifiStartedAt = 0;
 String lastEvent = "Hazir";
 uint32_t eventCounter = 0;
-String gpio13Name = "GPIO 13";
-String gpio12Name = "GPIO 12";
-bool gpio13Active = false;
-bool gpio12Active = false;
-uint32_t gpio13StartedAt = 0;
-uint32_t gpio12StartedAt = 0;
+struct GpioConfig {
+  uint8_t pin;
+  bool activeLow;
+  String name;
+  uint16_t pulseMs;
+  uint8_t repeatCount;
+  uint16_t intervalMs;
+  uint8_t phase; // 0 idle, 1 pulse, 2 gap
+  uint8_t completed;
+  uint32_t phaseAt;
+};
+GpioConfig gpioOutputs[3] = {
+  {14, true, "GPIO 14", 150, 1, 300, 0, 0, 0},
+  {13, false, "GPIO 13", 150, 1, 300, 0, 0, 0},
+  {12, false, "GPIO 12", 150, 1, 300, 0, 0, 0}
+};
 
 static inline uint8_t relayLevel(bool active) {
   return (active == RELAY_ACTIVE_HIGH) ? HIGH : LOW;
@@ -213,8 +223,13 @@ void saveSettings() {
   prefs.putUShort("hdl", hazardStartDelayMs);
   prefs.putUChar("awd", awayDelaySec);
   prefs.putUChar("llm", lostLockMin);
-  prefs.putString("g13n", gpio13Name);
-  prefs.putString("g12n", gpio12Name);
+  for (uint8_t i = 0; i < 3; i++) {
+    const String suffix = String(i);
+    prefs.putString((String("g") + suffix + "n").c_str(), gpioOutputs[i].name);
+    prefs.putUShort((String("g") + suffix + "p").c_str(), gpioOutputs[i].pulseMs);
+    prefs.putUChar((String("g") + suffix + "r").c_str(), gpioOutputs[i].repeatCount);
+    prefs.putUShort((String("g") + suffix + "i").c_str(), gpioOutputs[i].intervalMs);
+  }
   prefs.end();
 }
 
@@ -239,8 +254,17 @@ void loadSettings() {
   hazardStartDelayMs = prefs.getUShort("hdl", 0);
   awayDelaySec = prefs.getUChar("awd", 4);
   lostLockMin = prefs.getUChar("llm", 0);
-  gpio13Name = prefs.getString("g13n", "GPIO 13");
-  gpio12Name = prefs.getString("g12n", "GPIO 12");
+  const char* defaults[3] = {"GPIO 14", "GPIO 13", "GPIO 12"};
+  for (uint8_t i = 0; i < 3; i++) {
+    const String suffix = String(i);
+    gpioOutputs[i].name = prefs.getString((String("g") + suffix + "n").c_str(), defaults[i]);
+    gpioOutputs[i].pulseMs = prefs.getUShort((String("g") + suffix + "p").c_str(), 150);
+    gpioOutputs[i].repeatCount = prefs.getUChar((String("g") + suffix + "r").c_str(), 1);
+    gpioOutputs[i].intervalMs = prefs.getUShort((String("g") + suffix + "i").c_str(), 300);
+    if (gpioOutputs[i].pulseMs < 50 || gpioOutputs[i].pulseMs > 3000) gpioOutputs[i].pulseMs = 150;
+    if (gpioOutputs[i].repeatCount < 1 || gpioOutputs[i].repeatCount > 10) gpioOutputs[i].repeatCount = 1;
+    if (gpioOutputs[i].intervalMs < 50 || gpioOutputs[i].intervalMs > 5000) gpioOutputs[i].intervalMs = 300;
+  }
   prefs.end();
   if (autoMode > 2) autoMode = 0;
   if (rssiConfirmations < 2 || rssiConfirmations > 10) rssiConfirmations = 4;
@@ -299,7 +323,12 @@ void publishStatus() {
   commandCharacteristic->setValue(status.c_str());
   if (bleConnected) commandCharacteristic->notify();
   // Keep the existing status packet within its MTU budget; labels use a second short notification.
-  String names = "GPIO13_NAME:" + gpio13Name + ";GPIO12_NAME:" + gpio12Name + ";";
+  String names;
+  for (uint8_t i = 0; i < 3; i++) {
+    names += "GPIO" + String(gpioOutputs[i].pin) + "_CFG:";
+    names += gpioOutputs[i].name + "," + String(gpioOutputs[i].pulseMs) + ",";
+    names += String(gpioOutputs[i].repeatCount) + "," + String(gpioOutputs[i].intervalMs) + ";";
+  }
   commandCharacteristic->setValue(names.c_str());
   if (bleConnected) commandCharacteristic->notify();
   commandCharacteristic->setValue(status.c_str());
@@ -315,23 +344,40 @@ void setEvent(const String& eventName) {
   publishStatus();
 }
 
-void triggerAuxPulse(uint8_t pin, bool& active, uint32_t& startedAt, const String& label) {
-  if (active) return;
-  digitalWrite(pin, HIGH); // External NPN transistor is active HIGH.
-  active = true;
-  startedAt = millis();
-  setEvent(label + " tetiklendi (" + String(AUX_PULSE_MS) + " ms)");
+void writeGpioOutput(GpioConfig& output, bool active) {
+  const uint8_t level = output.activeLow ? (active ? LOW : HIGH) : (active ? HIGH : LOW);
+  digitalWrite(output.pin, level);
+}
+
+void triggerGpio(uint8_t index) {
+  if (index >= 3) return;
+  GpioConfig& output = gpioOutputs[index];
+  if (output.phase != 0) { setEvent("RED: " + output.name + " zaten çalışıyor"); return; }
+  output.completed = 0;
+  output.phase = 1;
+  output.phaseAt = millis();
+  writeGpioOutput(output, true);
+  setEvent(output.name + " tetiklendi");
 }
 
 void serviceAuxOutputs() {
   const uint32_t now = millis();
-  if (gpio13Active && now - gpio13StartedAt >= AUX_PULSE_MS) {
-    digitalWrite(AUX13_PIN, LOW);
-    gpio13Active = false;
-  }
-  if (gpio12Active && now - gpio12StartedAt >= AUX_PULSE_MS) {
-    digitalWrite(AUX12_PIN, LOW);
-    gpio12Active = false;
+  for (uint8_t i = 0; i < 3; i++) {
+    GpioConfig& output = gpioOutputs[i];
+    if (output.phase == 1 && now - output.phaseAt >= output.pulseMs) {
+      writeGpioOutput(output, false);
+      output.completed++;
+      if (output.completed >= output.repeatCount) {
+        output.phase = 0;
+      } else {
+        output.phase = 2;
+        output.phaseAt = now;
+      }
+    } else if (output.phase == 2 && now - output.phaseAt >= output.intervalMs) {
+      output.phase = 1;
+      output.phaseAt = now;
+      writeGpioOutput(output, true);
+    }
   }
 }
 
@@ -505,20 +551,35 @@ void processCommand(String command) {
   String lower = command; lower.toLowerCase();
   Serial.print("BLE CMD: "); Serial.println(lower);
 
-  if (lower.startsWith("gpio13_name:") || lower.startsWith("gpio12_name:")) {
-    const bool is13 = lower.startsWith("gpio13_name:");
-    String name = command.substring(12);
-    name.trim();
-    if (name.length() > 0 && name.length() <= 20 && name.indexOf(59) < 0 && name.indexOf(10) < 0 && name.indexOf(13) < 0) {
-      if (is13) gpio13Name = name; else gpio12Name = name;
-      saveSettings();
-      setEvent(String(is13 ? "GPIO13 adı kaydedildi: " : "GPIO12 adı kaydedildi: ") + name);
-    } else setEvent("HATA: Buton adı boş olamaz; en fazla 20 UTF-8 bayt ve noktalı virgülsüz olmalı");
-  } else if (lower == "gpio13_pulse") {
-    triggerAuxPulse(AUX13_PIN, gpio13Active, gpio13StartedAt, gpio13Name);
-  } else if (lower == "gpio12_pulse") {
-    triggerAuxPulse(AUX12_PIN, gpio12Active, gpio12StartedAt, gpio12Name);
-  } else if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
+  if (lower.startsWith("gpio")) {
+    int pin = lower.substring(4).toInt();
+    int index = pin == 14 ? 0 : (pin == 13 ? 1 : (pin == 12 ? 2 : -1));
+    if (index >= 0) {
+      GpioConfig& output = gpioOutputs[index];
+      const int colon = command.indexOf(':');
+      const String field = lower.substring(0, colon < 0 ? lower.length() : colon);
+      String value = colon < 0 ? "" : command.substring(colon + 1);
+      value.trim();
+      bool valid = true;
+      if (field.endsWith("_name")) {
+        if (value.length() == 0 || value.length() > 20 || value.indexOf(';') >= 0) valid = false;
+        else output.name = value;
+      } else if (field.endsWith("_pulse_ms")) {
+        int v = value.toInt(); if (v < 50 || v > 3000) valid = false; else output.pulseMs = v;
+      } else if (field.endsWith("_repeat")) {
+        int v = value.toInt(); if (v < 1 || v > 10) valid = false; else output.repeatCount = v;
+      } else if (field.endsWith("_interval_ms")) {
+        int v = value.toInt(); if (v < 50 || v > 5000) valid = false; else output.intervalMs = v;
+      } else if (field.endsWith("_pulse") && colon < 0) {
+        triggerGpio(index);
+        return;
+      } else valid = false;
+      if (valid) { saveSettings(); setEvent("GPIO" + String(pin) + " ayarı kaydedildi"); }
+      else setEvent("HATA: GPIO ayarı sınır dışında veya geçersiz");
+      return;
+    }
+  }
+  if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
     // Mevcut tek tuşlu merkezi kilit: her tetiklemede tahmini durum değişir.
     // Açılma yönü = 1 flaş, kilitlenme yönü = 2 flaş.
     triggerCentralLock("BLE manuel");

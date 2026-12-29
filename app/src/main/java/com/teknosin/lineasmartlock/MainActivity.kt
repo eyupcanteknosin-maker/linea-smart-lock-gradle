@@ -2500,11 +2500,10 @@ class MainActivity : Activity() {
         bind { ov.text = "Mevcut yazılım: ${st.firmware}" }
 
         val gpioAdvanced = card(18, 22)
-        gpioAdvanced.put(tv("Gelişmiş · GPIO yönetimi", 17f, p.ink, fBold))
+        gpioAdvanced.put(tv("Yardımcı çıkışlar", 17f, p.ink, fBold))
         gpioAdvanced.put(tv("Korna ve yardımcı çıkışları tek bir düzenli bölümden yönetin.", 13f, p.muted), top = 4)
         val gpioSettingsRow = hrow()
-        gpioSettingsRow.put(button("Korna", h = 44) { editAuxGpio(14) }, w = 0, weight = 1f)
-        gpioSettingsRow.put(button("GPIO 13", h = 44) { editAuxGpio(13) }, w = 0, weight = 1f, left = 7)
+        gpioSettingsRow.put(button("GPIO 13", h = 44) { editAuxGpio(13) }, w = 0, weight = 1f)
         gpioSettingsRow.put(button("GPIO 12", h = 44) { editAuxGpio(12) }, w = 0, weight = 1f, left = 7)
         gpioAdvanced.put(gpioSettingsRow, top = 12)
         gpioAdvanced.put(tv("Ayarlar ESP32 belleğine yazılır; Android ve iPhone aynı değerleri kullanır.", 12f, p.faint), top = 8)

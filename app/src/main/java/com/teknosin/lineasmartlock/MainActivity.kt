@@ -261,16 +261,20 @@ class MainActivity : Activity() {
         val repeat = when (pin) { 14 -> st.gpio14Repeat; 13 -> st.gpio13Repeat; else -> st.gpio12Repeat }
         val interval = when (pin) { 14 -> st.gpio14IntervalMs; 13 -> st.gpio13IntervalMs; else -> st.gpio12IntervalMs }
         val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
-        fun field(value: String, hintText: String, type: Int): EditText = EditText(this).apply {
-            setText(value); hint = hintText; isSingleLine = true; inputType = type
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            panel.addView(this, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(7) })
+        fun field(label: String, help: String, value: String, type: Int): EditText {
+            panel.addView(tv(label, 13f, p.ink, fBold), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(9) })
+            panel.addView(tv(help, 11.5f, p.muted), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(2); bottomMargin = dp(3) })
+            return EditText(this).apply {
+                setText(value); isSingleLine = true; inputType = type
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                panel.addView(this, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(4) })
+            }
         }
-        val nameInput = field(name, "Buton adı (20 bayt)", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-        val pulseInput = field(pulse.toString(), "Darbe süresi (50–3000 ms)", InputType.TYPE_CLASS_NUMBER)
-        val repeatInput = field(repeat.toString(), "Tekrar sayısı (1–10)", InputType.TYPE_CLASS_NUMBER)
-        val intervalInput = field(interval.toString(), "Darbeler arası (50–5000 ms)", InputType.TYPE_CLASS_NUMBER)
-        AlertDialog.Builder(this).setTitle("GPIO $pin · Gelişmiş ayarlar").setView(panel)
+        val nameInput = field("Ana ekrandaki buton adı", "Buton üzerinde görünecek metin · en fazla 20 UTF-8 bayt", name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val pulseInput = field("Darbe süresi (ms)", "Çıkışın her tetiklemede aktif kalacağı süre · 50–3000 ms", pulse.toString(), InputType.TYPE_CLASS_NUMBER)
+        val repeatInput = field("Tekrar sayısı", "0 = tekrar yok, tek tetik · 1 = tek darbe · 2–10 = toplam darbe sayısı", repeat.toString(), InputType.TYPE_CLASS_NUMBER)
+        val intervalInput = field("Darbeler arası bekleme (ms)", "Bir darbe bittikten sonraki darbe başlamadan beklenecek süre · 50–5000 ms", interval.toString(), InputType.TYPE_CLASS_NUMBER)
+        AlertDialog.Builder(this).setTitle("GPIO $pin · Buton ayarları").setView(panel)
             .setNegativeButton("Vazgeç", null)
             .setPositiveButton("ESP32'ye kaydet") { _, _ ->
                 val n = nameInput.text.toString().trim()
@@ -278,8 +282,8 @@ class MainActivity : Activity() {
                 val rep = repeatInput.text.toString().toIntOrNull()
                 val gap = intervalInput.text.toString().toIntOrNull()
                 if (n.isBlank() || n.contains(',') || n.contains(';') || n.toByteArray(Charsets.UTF_8).size > 20 ||
-                    pms == null || pms !in 50..3000 || rep == null || rep !in 1..10 || gap == null || gap !in 50..5000) {
-                    toast("Ad veya değerler geçersiz. Süre 50–3000, tekrar 1–10, aralık 50–5000 olmalı.")
+                    pms == null || pms !in 50..3000 || rep == null || rep !in 0..10 || gap == null || gap !in 50..5000) {
+                    toast("Geçersiz değer. Darbe 50–3000 ms, tekrar 0–10, aralık 50–5000 ms olmalı.")
                 } else send("gpio${pin}_config:$n,$pms,$rep,$gap")
             }.show()
     }

@@ -27,7 +27,10 @@ class DeviceState {
     var uptime = "—"
     var heap = "—"
     var firmware = "—"
-    var gpio14Name = "GPIO 14"
+    var hornEnabled = false
+    var hornOnLock = true
+    var hornOnUnlock = true
+    var gpio14Name = "KORNA"
     var gpio13Name = "GPIO 13"
     var gpio12Name = "GPIO 12"
     var gpio14PulseMs = 150
@@ -125,6 +128,7 @@ class DeviceState {
                     "UPTIME" -> uptime = formatUptime(v.toLongOrNull() ?: 0L)
                     "HEAP" -> heap = v.toLongOrNull()?.let { "${it / 1024} KB" } ?: "—"
                     "FW" -> firmware = v
+                    "HORN" -> { val a = v.split(','); if (a.size == 3) { hornEnabled = a[0] == "1"; hornOnLock = a[1] == "1"; hornOnUnlock = a[2] == "1" } }
                     "GPIO13_NAME" -> gpio13Name = v.ifBlank { "GPIO 13" }
                     "GPIO12_NAME" -> gpio12Name = v.ifBlank { "GPIO 12" }
                     "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG" -> {
@@ -135,7 +139,7 @@ class DeviceState {
                             val repeat = a[2].trim().toIntOrNull()
                             val interval = a[3].trim().toIntOrNull()
                             when (p[0].trim()) {
-                                "GPIO14_CFG" -> { gpio14Name = name.ifBlank { "GPIO 14" }; pulse?.let { gpio14PulseMs = it }; repeat?.let { gpio14Repeat = it }; interval?.let { gpio14IntervalMs = it } }
+                                "GPIO14_CFG" -> { gpio14Name = name.ifBlank { "KORNA" }; pulse?.let { gpio14PulseMs = it }; repeat?.let { gpio14Repeat = it }; interval?.let { gpio14IntervalMs = it } }
                                 "GPIO13_CFG" -> { gpio13Name = name.ifBlank { "GPIO 13" }; pulse?.let { gpio13PulseMs = it }; repeat?.let { gpio13Repeat = it }; interval?.let { gpio13IntervalMs = it } }
                                 "GPIO12_CFG" -> { gpio12Name = name.ifBlank { "GPIO 12" }; pulse?.let { gpio12PulseMs = it }; repeat?.let { gpio12Repeat = it }; interval?.let { gpio12IntervalMs = it } }
                             }

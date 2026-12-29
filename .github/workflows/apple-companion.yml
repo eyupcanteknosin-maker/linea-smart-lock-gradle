@@ -2,7 +2,7 @@ name: Apple companion build and parity validation
 
 on:
   push:
-    branches: [ios-full-parity]
+    branches: [ios-full-parity, feature/horn-alerts-polish]
     paths:
       - "ios/**"
       - ".github/workflows/apple-companion.yml"

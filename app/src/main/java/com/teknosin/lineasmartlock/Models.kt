@@ -27,6 +27,27 @@ class DeviceState {
     var uptime = "—"
     var heap = "—"
     var firmware = "—"
+    var hornEnabled = false
+    var hornOnLock = true
+    var hornOnUnlock = true
+    var gpio14Name = "KORNA"
+    var gpio13Name = "GPIO 13"
+    var gpio12Name = "GPIO 12"
+    var gpio14PulseMs = 150
+    var gpio14Repeat = 1
+    var gpio14IntervalMs = 300
+    var hornLockPulseMs = 150
+    var hornLockRepeat = 2
+    var hornLockIntervalMs = 300
+    var hornUnlockPulseMs = 150
+    var hornUnlockRepeat = 1
+    var hornUnlockIntervalMs = 300
+    var gpio13PulseMs = 150
+    var gpio13Repeat = 1
+    var gpio13IntervalMs = 300
+    var gpio12PulseMs = 150
+    var gpio12Repeat = 1
+    var gpio12IntervalMs = 300
     var message = ""
     var lockEventAt = 0L                       // son kilit/açma olayının zamanı
     var lockEventState = LockEstimate.UNKNOWN
@@ -113,6 +134,24 @@ class DeviceState {
                     "UPTIME" -> uptime = formatUptime(v.toLongOrNull() ?: 0L)
                     "HEAP" -> heap = v.toLongOrNull()?.let { "${it / 1024} KB" } ?: "—"
                     "FW" -> firmware = v
+                    "HORN" -> { val a = v.split(','); if (a.size == 3) { hornEnabled = a[0] == "1"; hornOnLock = a[1] == "1"; hornOnUnlock = a[2] == "1" } }
+                    "HORN_CFG" -> { val a=v.split(','); if(a.size==6) { a[0].toIntOrNull()?.let{hornLockPulseMs=it}; a[1].toIntOrNull()?.let{hornLockRepeat=it}; a[2].toIntOrNull()?.let{hornLockIntervalMs=it}; a[3].toIntOrNull()?.let{hornUnlockPulseMs=it}; a[4].toIntOrNull()?.let{hornUnlockRepeat=it}; a[5].toIntOrNull()?.let{hornUnlockIntervalMs=it} } }
+                    "GPIO13_NAME" -> gpio13Name = v.ifBlank { "GPIO 13" }
+                    "GPIO12_NAME" -> gpio12Name = v.ifBlank { "GPIO 12" }
+                    "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG" -> {
+                        val a = v.split(',')
+                        if (a.size == 4) {
+                            val name = a[0].trim()
+                            val pulse = a[1].trim().toIntOrNull()
+                            val repeat = a[2].trim().toIntOrNull()
+                            val interval = a[3].trim().toIntOrNull()
+                            when (p[0].trim()) {
+                                "GPIO14_CFG" -> { gpio14Name = name.ifBlank { "KORNA" }; pulse?.let { gpio14PulseMs = it }; repeat?.let { gpio14Repeat = it }; interval?.let { gpio14IntervalMs = it } }
+                                "GPIO13_CFG" -> { gpio13Name = name.ifBlank { "GPIO 13" }; pulse?.let { gpio13PulseMs = it }; repeat?.let { gpio13Repeat = it }; interval?.let { gpio13IntervalMs = it } }
+                                "GPIO12_CFG" -> { gpio12Name = name.ifBlank { "GPIO 12" }; pulse?.let { gpio12PulseMs = it }; repeat?.let { gpio12Repeat = it }; interval?.let { gpio12IntervalMs = it } }
+                            }
+                        }
+                    }
                     else -> {}
                 }
             }
@@ -289,6 +328,8 @@ class DemoEngine(
     private var far = -82
     private var event = "Demo oturumu başladı"
     private var eventId = 1L
+    private var gpio13Name = "GPIO 13"
+    private var gpio12Name = "GPIO 12"
     private var nearCount = 0
     private var farCount = 0
     private var lastAuto = 0L
@@ -350,6 +391,10 @@ class DemoEngine(
     fun command(cmd: String) {
         if (!connected) return
         when {
+            cmd.startsWith("gpio13_name:") -> { gpio13Name = cmd.substringAfter(":").ifBlank { "GPIO 13" }; setEvent("GPIO13 adı: $gpio13Name") }
+            cmd.startsWith("gpio12_name:") -> { gpio12Name = cmd.substringAfter(":").ifBlank { "GPIO 12" }; setEvent("GPIO12 adı: $gpio12Name") }
+            cmd == "gpio13_pulse" -> setEvent("$gpio13Name tetiklendi (demo)")
+            cmd == "gpio12_pulse" -> setEvent("$gpio12Name tetiklendi (demo)")
             cmd == "toggle" -> {
                 lock = if (lock == "ACIK") "KILITLI" else "ACIK"
                 flashHazard(if (lock == "ACIK") flashOpen else flashLock)

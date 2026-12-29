@@ -255,6 +255,50 @@ class MainActivity : Activity() {
         return true
     }
 
+    private fun editHornConfig(unlocking: Boolean) {
+        val pulse=if(unlocking) st.hornUnlockPulseMs else st.hornLockPulseMs; val repeat=if(unlocking) st.hornUnlockRepeat else st.hornLockRepeat; val interval=if(unlocking) st.hornUnlockIntervalMs else st.hornLockIntervalMs
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),0)}
+        fun field(label:String,help:String,value:Int):EditText { panel.addView(tv(label,13f,p.ink,fBold)); panel.addView(tv(help,11.5f,p.muted)); return EditText(this).apply{setText(value.toString());isSingleLine=true;inputType=InputType.TYPE_CLASS_NUMBER;setPadding(dp(12),dp(8),dp(12),dp(8));panel.addView(this)} }
+        val pIn=field("Korna darbe süresi (ms)","Her basışın süresi · 50–3000 ms",pulse); val rIn=field("Korna sayısı","0 veya 1 = tek korna · 2–10 = toplam korna",repeat); val iIn=field("Kornalar arası bekleme (ms)","Sessizlik süresi · 50–5000 ms",interval)
+        AlertDialog.Builder(this).setTitle(if(unlocking) "Kilit açma korna ayarı" else "Kilitleme korna ayarı").setView(panel).setNegativeButton("Vazgeç",null).setPositiveButton("ESP32'ye kaydet"){_,_->
+          val p=pIn.text.toString().toIntOrNull(); val r=rIn.text.toString().toIntOrNull(); val i=iIn.text.toString().toIntOrNull()
+          if(p==null||p !in 50..3000||r==null||r !in 0..10||i==null||i !in 50..5000) toast("Geçersiz korna ayarı.") else send("horn_${if(unlocking) "unlock" else "lock"}_cfg:$p,$r,$i")
+        }.show()
+    }
+
+    private fun editAuxGpio(pin: Int) {
+        val name = when (pin) { 14 -> "KORNA"; 13 -> st.gpio13Name; else -> st.gpio12Name }
+        val pulse = when (pin) { 14 -> st.gpio14PulseMs; 13 -> st.gpio13PulseMs; else -> st.gpio12PulseMs }
+        val repeat = when (pin) { 14 -> st.gpio14Repeat; 13 -> st.gpio13Repeat; else -> st.gpio12Repeat }
+        val interval = when (pin) { 14 -> st.gpio14IntervalMs; 13 -> st.gpio13IntervalMs; else -> st.gpio12IntervalMs }
+        val panel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun field(label: String, help: String, value: String, type: Int): EditText {
+            panel.addView(tv(label, 13f, p.ink, fBold), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(9) })
+            panel.addView(tv(help, 11.5f, p.muted), LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(2); bottomMargin = dp(3) })
+            return EditText(this).apply {
+                setText(value); isSingleLine = true; inputType = type
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                panel.addView(this, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = dp(4) })
+            }
+        }
+        val nameInput = field("Ana ekrandaki buton adı", "Buton üzerinde görünecek metin · en fazla 20 UTF-8 bayt", name, InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
+        val pulseInput = field("Darbe süresi (ms)", "Çıkışın her tetiklemede aktif kalacağı süre · 50–3000 ms", pulse.toString(), InputType.TYPE_CLASS_NUMBER)
+        val repeatInput = field("Tekrar sayısı", "0 = tekrar yok, tek tetik · 1 = tek darbe · 2–10 = toplam darbe sayısı", repeat.toString(), InputType.TYPE_CLASS_NUMBER)
+        val intervalInput = field("Darbeler arası bekleme (ms)", "Bir darbe bittikten sonraki darbe başlamadan beklenecek süre · 50–5000 ms", interval.toString(), InputType.TYPE_CLASS_NUMBER)
+        AlertDialog.Builder(this).setTitle(if (pin == 14) "Korna süresi ve tekrar" else "GPIO $pin · Buton ayarları").setView(panel)
+            .setNegativeButton("Vazgeç", null)
+            .setPositiveButton("ESP32'ye kaydet") { _, _ ->
+                val n = nameInput.text.toString().trim()
+                val pms = pulseInput.text.toString().toIntOrNull()
+                val rep = repeatInput.text.toString().toIntOrNull()
+                val gap = intervalInput.text.toString().toIntOrNull()
+                if (n.isBlank() || n.contains(',') || n.contains(';') || n.toByteArray(Charsets.UTF_8).size > 20 ||
+                    pms == null || pms !in 50..3000 || rep == null || rep !in 0..10 || gap == null || gap !in 50..5000) {
+                    toast("Geçersiz değer. Darbe 50–3000 ms, tekrar 0–10, aralık 50–5000 ms olmalı.")
+                } else send("gpio${pin}_config:$n,$pms,$rep,$gap")
+            }.show()
+    }
+
     private fun connect() { if (demo) engine.connect() else connectBle() }
     private fun disconnect() { if (demo) engine.disconnect() else stopBle() }
 
@@ -1509,6 +1553,24 @@ class MainActivity : Activity() {
         quick.put(holdBtn("Bagaj aç / kapa", BtnStyle.SECONDARY, 50) { send("trunk_open") }, w = 0, weight = 1f)
         quick.put(holdBtn("Arabamı bul", BtnStyle.SECONDARY, 50) { send("flash:3") }, w = 0, weight = 1f, left = 8)
         c.put(quick, top = 12)
+
+        c.put(tv("Ek kontroller", 17f, p.ink, fBold), top = 20)
+        val gpioRow = hrow()
+        val gpio14Button = button("KORNA", BtnStyle.SECONDARY, h = 50) { send("gpio14_pulse") }
+        val gpio13Button = button(st.gpio13Name, BtnStyle.SECONDARY, h = 50) { send("gpio13_pulse") }
+        val gpio12Button = button(st.gpio12Name, BtnStyle.SECONDARY, h = 50) { send("gpio12_pulse") }
+        gpioRow.put(gpio14Button, w = 0, weight = 1f)
+        gpioRow.put(gpio13Button, w = 0, weight = 1f, left = 6)
+        gpioRow.put(gpio12Button, w = 0, weight = 1f, left = 6)
+        c.put(gpioRow, top = 10)
+        bind {
+            (gpio14Button.tag as? TextView)?.text = "KORNA"
+            (gpio13Button.tag as? TextView)?.text = st.gpio13Name
+            (gpio12Button.tag as? TextView)?.text = st.gpio12Name
+            gpio14Button.isEnabled = st.connected
+            gpio13Button.isEnabled = st.connected
+            gpio12Button.isEnabled = st.connected
+        }
         c.put(tv("Hızlı kontroller", 17f, p.ink, fBold), top = 24)
         signal.root.setOnClickListener { showTab(1) }
         auto.root.setOnClickListener { autoT.performClick() }
@@ -1904,7 +1966,6 @@ class MainActivity : Activity() {
         bind {
             hzState.text = "Şu an: " + hazardText()
         }
-
 
         // Wi-Fi
         val wc = card(18, 22)
@@ -2448,6 +2509,35 @@ class MainActivity : Activity() {
         )
         c.put(oc, top = 12)
         bind { ov.text = "Mevcut yazılım: ${st.firmware}" }
+
+        val gpioAdvanced = card(18, 22)
+        gpioAdvanced.put(tv("Yardımcı çıkışlar", 17f, p.ink, fBold))
+        gpioAdvanced.put(tv("Korna ve yardımcı çıkışları tek bir düzenli bölümden yönetin.", 13f, p.muted), top = 4)
+        val gpioSettingsRow = hrow()
+        gpioSettingsRow.put(button("GPIO 13", h = 44) { editAuxGpio(13) }, w = 0, weight = 1f)
+        gpioSettingsRow.put(button("GPIO 12", h = 44) { editAuxGpio(12) }, w = 0, weight = 1f, left = 7)
+        gpioAdvanced.put(gpioSettingsRow, top = 12)
+        gpioAdvanced.put(tv("Ayarlar ESP32 belleğine yazılır; Android ve iPhone aynı değerleri kullanır.", 12f, p.faint), top = 8)
+        c.put(gpioAdvanced, top = 12)
+
+        val hornCard = card(18, 22)
+        hornCard.put(tv("Korna uyarısı", 17f, p.ink, fBold))
+        hornCard.put(tv("Merkezi kilitleme sırasında sesli uyarı. Dörtlü ayarlarından bağımsızdır.", 13f, p.muted), top = 4)
+        val hornEnabledRow = hrow(); val hornEnabledCol = vcol()
+        hornEnabledCol.put(tv("Otomatik korna", 14f, p.ink, fMed))
+        hornEnabledCol.put(tv("Kapalıyken kilit işlemleri sessiz kalır.", 12f, p.faint), top = 2)
+        hornEnabledRow.put(hornEnabledCol, w = 0, weight = 1f)
+        hornEnabledRow.put(toggle(st.hornEnabled, p.ok) { v -> send("horn:${if (v) 1 else 0},${if (st.hornOnLock) 1 else 0},${if (st.hornOnUnlock) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornEnabledRow, top = 10)
+        val hornLockRow = hrow(); hornLockRow.put(tv("Kilitlemede çal", 14f, p.ink), w = 0, weight = 1f)
+        hornLockRow.put(toggle(st.hornOnLock, p.ok) { v -> send("horn:${if (st.hornEnabled) 1 else 0},${if (v) 1 else 0},${if (st.hornOnUnlock) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornLockRow, top = 10)
+        val hornUnlockRow = hrow(); hornUnlockRow.put(tv("Kilit açmada çal", 14f, p.ink), w = 0, weight = 1f)
+        hornUnlockRow.put(toggle(st.hornOnUnlock, p.ok) { v -> send("horn:${if (st.hornEnabled) 1 else 0},${if (st.hornOnLock) 1 else 0},${if (v) 1 else 0}"); true }, w = WRAP)
+        hornCard.put(hornUnlockRow, top = 8)
+        hornCard.put(button("Kilitleme korna ayarı", h = 42) { editHornConfig(false) }, top = 12)
+        hornCard.put(button("Kilit açma korna ayarı", h = 42) { editHornConfig(true) }, top = 8)
+        c.put(hornCard, top = 12)
 
         // Basılı tutma süresi
         val hd = card(18, 22)

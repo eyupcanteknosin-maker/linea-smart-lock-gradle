@@ -3,7 +3,7 @@
  * ESP32 Dev Module | BLE + Wi-Fi AP
  * BLE device name : Linea_
  * Wi-Fi SSID      : Linea_
- * Relay outputs   : GPIO25 lock, GPIO26 hazard, GPIO27 trunk, GPIO14 spare
+ * Relay outputs   : GPIO25 lock, GPIO26 hazard, GPIO27 trunk, GPIO14 configurable
  * Relay logic     : Active LOW (HIGH = idle, LOW = energized)
  *
  * IMPORTANT:
@@ -25,7 +25,7 @@
 #include <Update.h>   // Kablosuz (OTA) güncelleme
 
 static const char* DEVICE_NAME = "Linea_";
-static const char* FIRMWARE_VERSION = "9.0.2";
+static const char* FIRMWARE_VERSION = "9.0.5";
 static const char* WIFI_SSID = "Linea_";
 // OTA güncelleme sayfası (http://192.168.4.1/update) için kullanıcı adı / şifre.
 // KURULUMDAN ÖNCE İKİ ŞİFREYİ DE DEĞİŞTİR.
@@ -35,7 +35,11 @@ static const char* WIFI_PASSWORD = "12345678password"; // Change before installa
 static constexpr uint8_t RELAY_PIN = 25;
 static constexpr uint8_t TRUNK_RELAY_PIN = 27;  // Bagaj açma rölesi (kısa darbe, kilidi serbest bırakır)
 static constexpr uint8_t HAZARD_RELAY_PIN = 26; // Dörtlü rölesi
-static constexpr uint8_t SPARE_RELAY_PIN = 14;  // IN4: şimdilik yedek, pasif tutulur
+static constexpr uint8_t SPARE_RELAY_PIN = 14;  // IN4: mevcut yedek röle, davranışı korunur
+// İki bağımsız çıkış; GPIO12 boot-strapping pinidir ve harici 10k pulldown ister.
+static constexpr uint8_t AUX13_PIN = 13;
+static constexpr uint8_t AUX12_PIN = 12;
+static constexpr uint16_t AUX_PULSE_MS = 350;
 static constexpr bool RELAY_ACTIVE_HIGH = false; // Yeni 4'lü kart: LOW aktif, HIGH pasif
 uint16_t relayPulseMs = 800;   // Kilit rölesi darbe süresi (kalıcı, 200..3000)
 static constexpr uint32_t RELAY_COOLDOWN_MS = 1800;
@@ -88,6 +92,9 @@ bool autoFlash = true;           // otomatik tetikte dörtlü flaş
 uint32_t lastAutoAt = 0;
 uint8_t flashOpenCount = 1;      // Kilit AÇILIRKEN dörtlü flaş sayısı (0..5, 0 = kapalı)
 uint8_t flashLockCount = 2;
+bool hornEnabled = false;         // Korna otomasyonu varsayılan kapalı
+bool hornOnLock = true;
+bool hornOnUnlock = true;
 bool fullPower = true;           // Tam güç: BLE/Wi-Fi verici gücü maksimum, işlemci 240 MHz (kalıcı)
 bool awayLock = true;            // Uzaklaşırken bağlantı kopsa da (aradaki bölgeden) kilitle
 uint8_t awayDelaySec = 4;        // Kopmadan kaç sn sonra kilitlensin (2..30)
@@ -112,6 +119,28 @@ uint32_t lastRssiAt = 0;
 uint32_t wifiStartedAt = 0;
 String lastEvent = "Hazir";
 uint32_t eventCounter = 0;
+struct GpioConfig {
+  uint8_t pin;
+  bool activeLow;
+  String name;
+  uint16_t pulseMs;
+  uint8_t repeatCount;
+  uint16_t intervalMs;
+  uint8_t phase; // 0 idle, 1 pulse, 2 gap
+  uint8_t completed;
+  uint32_t phaseAt;
+  uint16_t activePulseMs;
+  uint8_t activeRepeatCount;
+  uint16_t activeIntervalMs;
+};
+GpioConfig gpioOutputs[3] = {
+  {14, true, "KORNA", 200, 1, 300, 0, 0, 0, 200, 1, 300},
+  {13, false, "GPIO 13", 150, 1, 300, 0, 0, 0, 150, 1, 300},
+  {12, false, "GPIO 12", 150, 1, 300, 0, 0, 0, 150, 1, 300}
+};
+uint16_t hornLockPulseMs=150, hornUnlockPulseMs=150;
+uint8_t hornLockRepeatCount=2, hornUnlockRepeatCount=1;
+uint16_t hornLockIntervalMs=300, hornUnlockIntervalMs=300;
 
 static inline uint8_t relayLevel(bool active) {
   return (active == RELAY_ACTIVE_HIGH) ? HIGH : LOW;
@@ -127,6 +156,15 @@ static inline void trunkRelayWrite(bool active) {
 
 static inline void hazardRelayWrite(bool active) {
   digitalWrite(HAZARD_RELAY_PIN, relayLevel(active));
+}
+
+// GPIO12 is a boot-strapping pin: keep it LOW through reset/boot.
+// Fit an external 10k base-to-emitter pulldown on its transistor.
+static inline void initAuxOutputSafe(uint8_t pin) {
+  pinMode(pin, INPUT);
+  digitalWrite(pin, LOW);
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
 }
 
 // Active-LOW röle kartında HIGH = PASİF.
@@ -145,6 +183,9 @@ static void initAllRelayOutputsSafe() {
   initRelayOutput(TRUNK_RELAY_PIN);
   initRelayOutput(HAZARD_RELAY_PIN);
   initRelayOutput(SPARE_RELAY_PIN);
+  // Separate transistor outputs; do not alter the four existing relay-card pins.
+  initAuxOutputSafe(AUX13_PIN);
+  initAuxOutputSafe(AUX12_PIN);
   delay(5);
 
   // HIGH mandalı hazırlandıktan sonra çıkış sürücüsünü etkinleştir.
@@ -186,11 +227,23 @@ void saveSettings() {
   prefs.putUChar("fop", flashOpenCount);
   prefs.putUChar("flk", flashLockCount);
   prefs.putBool("awl", awayLock);
+  prefs.putBool("hn", hornEnabled);
+  prefs.putBool("hl", hornOnLock);
+  prefs.putBool("hu", hornOnUnlock);
+  prefs.putUShort("hlp", hornLockPulseMs); prefs.putUChar("hlr", hornLockRepeatCount); prefs.putUShort("hli", hornLockIntervalMs);
+  prefs.putUShort("hup", hornUnlockPulseMs); prefs.putUChar("hur", hornUnlockRepeatCount); prefs.putUShort("hui", hornUnlockIntervalMs);
   prefs.putBool("fpw", fullPower);
   prefs.putUShort("hpr", hazardPressMs);
   prefs.putUShort("hdl", hazardStartDelayMs);
   prefs.putUChar("awd", awayDelaySec);
   prefs.putUChar("llm", lostLockMin);
+  for (uint8_t i = 0; i < 3; i++) {
+    const String suffix = String(i);
+    prefs.putString((String("g") + suffix + "n").c_str(), gpioOutputs[i].name);
+    prefs.putUShort((String("g") + suffix + "p").c_str(), gpioOutputs[i].pulseMs);
+    prefs.putUChar((String("g") + suffix + "r").c_str(), gpioOutputs[i].repeatCount);
+    prefs.putUShort((String("g") + suffix + "i").c_str(), gpioOutputs[i].intervalMs);
+  }
   prefs.end();
 }
 
@@ -210,11 +263,27 @@ void loadSettings() {
   flashOpenCount = prefs.getUChar("fop", 1);
   flashLockCount = prefs.getUChar("flk", 2);
   awayLock = prefs.getBool("awl", true);
+  hornEnabled = prefs.getBool("hn", false);
+  hornOnLock = prefs.getBool("hl", true);
+  hornOnUnlock = prefs.getBool("hu", true);
+  hornLockPulseMs=prefs.getUShort("hlp",150); hornLockRepeatCount=prefs.getUChar("hlr",2); hornLockIntervalMs=prefs.getUShort("hli",300);
+  hornUnlockPulseMs=prefs.getUShort("hup",150); hornUnlockRepeatCount=prefs.getUChar("hur",1); hornUnlockIntervalMs=prefs.getUShort("hui",300);
   fullPower = prefs.getBool("fpw", true);
   hazardPressMs = prefs.getUShort("hpr", 300);
   hazardStartDelayMs = prefs.getUShort("hdl", 0);
   awayDelaySec = prefs.getUChar("awd", 4);
   lostLockMin = prefs.getUChar("llm", 0);
+  const char* defaults[3] = {"KORNA", "GPIO 13", "GPIO 12"};
+  for (uint8_t i = 0; i < 3; i++) {
+    const String suffix = String(i);
+    gpioOutputs[i].name = prefs.getString((String("g") + suffix + "n").c_str(), defaults[i]);
+    gpioOutputs[i].pulseMs = prefs.getUShort((String("g") + suffix + "p").c_str(), 150);
+    gpioOutputs[i].repeatCount = prefs.getUChar((String("g") + suffix + "r").c_str(), 1);
+    gpioOutputs[i].intervalMs = prefs.getUShort((String("g") + suffix + "i").c_str(), 300);
+    if (gpioOutputs[i].pulseMs < 50 || gpioOutputs[i].pulseMs > 3000) gpioOutputs[i].pulseMs = 150;
+    if (gpioOutputs[i].repeatCount > 10) gpioOutputs[i].repeatCount = 1;
+    if (gpioOutputs[i].intervalMs < 50 || gpioOutputs[i].intervalMs > 5000) gpioOutputs[i].intervalMs = 300;
+  }
   prefs.end();
   if (autoMode > 2) autoMode = 0;
   if (rssiConfirmations < 2 || rssiConfirmations > 10) rssiConfirmations = 4;
@@ -272,6 +341,18 @@ void publishStatus() {
   String status = makeStatus();
   commandCharacteristic->setValue(status.c_str());
   if (bleConnected) commandCharacteristic->notify();
+  // Keep the existing status packet within its MTU budget; labels use a second short notification.
+  String names;
+  for (uint8_t i = 0; i < 3; i++) {
+    names += "GPIO" + String(gpioOutputs[i].pin) + "_CFG:";
+    names += gpioOutputs[i].name + "," + String(gpioOutputs[i].pulseMs) + ",";
+    names += String(gpioOutputs[i].repeatCount) + "," + String(gpioOutputs[i].intervalMs) + ";";
+  }
+  names += "HORN:"; names += hornEnabled ? "1," : "0,"; names += hornOnLock ? "1," : "0,"; names += hornOnUnlock ? "1;" : "0;";
+  names += "HORN_CFG:" + String(hornLockPulseMs)+","+String(hornLockRepeatCount)+","+String(hornLockIntervalMs)+","+String(hornUnlockPulseMs)+","+String(hornUnlockRepeatCount)+","+String(hornUnlockIntervalMs)+";";
+  commandCharacteristic->setValue(names.c_str());
+  if (bleConnected) commandCharacteristic->notify();
+  commandCharacteristic->setValue(status.c_str());
 }
 
 void setEvent(const String& eventName) {
@@ -282,6 +363,41 @@ void setEvent(const String& eventName) {
   prefs.end();
   Serial.println(eventName);
   publishStatus();
+}
+
+void writeGpioOutput(GpioConfig& output, bool active) {
+  const uint8_t level = output.activeLow ? (active ? LOW : HIGH) : (active ? HIGH : LOW);
+  digitalWrite(output.pin, level);
+}
+
+void triggerGpioConfigured(uint8_t index, uint16_t pulseMs, uint8_t repeatCount, uint16_t intervalMs) {
+  if (index >= 3) return;
+  GpioConfig& output = gpioOutputs[index];
+  if (output.phase != 0) { setEvent("RED: " + output.name + " zaten çalışıyor"); return; }
+  output.activePulseMs=pulseMs; output.activeRepeatCount=max((uint8_t)1,repeatCount); output.activeIntervalMs=intervalMs;
+  output.completed=0; output.phase=1; output.phaseAt=millis(); writeGpioOutput(output,true); setEvent(output.name+" tetiklendi");
+}
+void triggerGpio(uint8_t index) { if(index<3) { GpioConfig& o=gpioOutputs[index]; triggerGpioConfigured(index,o.pulseMs,o.repeatCount,o.intervalMs); } }
+
+void serviceAuxOutputs() {
+  const uint32_t now = millis();
+  for (uint8_t i = 0; i < 3; i++) {
+    GpioConfig& output = gpioOutputs[i];
+    if (output.phase == 1 && now - output.phaseAt >= output.activePulseMs) {
+      writeGpioOutput(output, false);
+      output.completed++;
+      if (output.completed >= output.activeRepeatCount) {
+        output.phase = 0;
+      } else {
+        output.phase = 2;
+        output.phaseAt = now;
+      }
+    } else if (output.phase == 2 && now - output.phaseAt >= output.activeIntervalMs) {
+      output.phase = 1;
+      output.phaseAt = now;
+      writeGpioOutput(output, true);
+    }
+  }
 }
 
 bool pulseRelay(const String& source) {
@@ -388,9 +504,13 @@ void startHazardFlash(uint8_t n, const String& source) {
 
 bool triggerCentralLock(const String& source, bool flash = true) {
   if (!pulseRelay(source)) return false;
-  // pulseRelay tahmini durumu değiştirir: AÇIK ise kilit açma (1 flaş),
-  // KİLİTLİ ise kilitleme (2 flaş) kabul edilir.
-  if (flash) startHazardFlash(assumedOpen ? flashOpenCount : flashLockCount, assumedOpen ? "KİLİT AÇILDI" : "KİLİTLENDİ");
+  // Korna, flaşörden bağımsızdır ve yalnızca kullanıcı etkinleştirdiyse çalışır.
+  const bool unlocking = assumedOpen;
+  if (hornEnabled && (unlocking ? hornOnUnlock : hornOnLock)) {
+    if(unlocking) triggerGpioConfigured(0,hornUnlockPulseMs,hornUnlockRepeatCount,hornUnlockIntervalMs);
+    else triggerGpioConfigured(0,hornLockPulseMs,hornLockRepeatCount,hornLockIntervalMs);
+  }
+  if (flash) startHazardFlash(unlocking ? flashOpenCount : flashLockCount, unlocking ? "KİLİT AÇILDI" : "KİLİTLENDİ");
   return true;
 }
 
@@ -454,6 +574,68 @@ void processCommand(String command) {
   String lower = command; lower.toLowerCase();
   Serial.print("BLE CMD: "); Serial.println(lower);
 
+  if (lower.startsWith("horn_lock_cfg:") || lower.startsWith("horn_unlock_cfg:")) {
+    bool u=lower.startsWith("horn_unlock_cfg:"); String v=lower.substring(u?16:14);
+    int a=v.indexOf(','), b=a<0?-1:v.indexOf(',',a+1);
+    if(a>0 && b>a) { int p=v.substring(0,a).toInt(), r=v.substring(a+1,b).toInt(), g=v.substring(b+1).toInt();
+      if(p>=50&&p<=3000&&r>=0&&r<=10&&g>=50&&g<=5000) { if(u){hornUnlockPulseMs=p;hornUnlockRepeatCount=r;hornUnlockIntervalMs=g;}else{hornLockPulseMs=p;hornLockRepeatCount=r;hornLockIntervalMs=g;} saveSettings(); publishStatus(); setEvent(u?"Kilit açma korna ayarı kaydedildi":"Kilitleme korna ayarı kaydedildi"); }
+      else setEvent("HATA: Korna ayarı sınır dışında");
+    } else setEvent("HATA: Korna ayarı eksik"); return;
+  }
+  if (lower.startsWith("horn:")) {
+    String v = lower.substring(5);
+    int a = v.indexOf(','), b = a < 0 ? -1 : v.indexOf(',', a + 1);
+    if (a > 0 && b > a) {
+      int en = v.substring(0, a).toInt(), lk = v.substring(a + 1, b).toInt(), ul = v.substring(b + 1).toInt();
+      if ((en == 0 || en == 1) && (lk == 0 || lk == 1) && (ul == 0 || ul == 1)) {
+        hornEnabled = en; hornOnLock = lk; hornOnUnlock = ul; saveSettings();
+        setEvent(hornEnabled ? "Korna otomasyonu etkin" : "Korna otomasyonu kapalı");
+      } else setEvent("HATA: Korna ayarı geçersiz");
+    } else setEvent("HATA: Korna ayarı eksik");
+    return;
+  }
+  if (lower.startsWith("gpio")) {
+    int pin = lower.substring(4).toInt();
+    int index = pin == 14 ? 0 : (pin == 13 ? 1 : (pin == 12 ? 2 : -1));
+    if (index >= 0) {
+      GpioConfig& output = gpioOutputs[index];
+      const int colon = command.indexOf(':');
+      const String field = lower.substring(0, colon < 0 ? lower.length() : colon);
+      String value = colon < 0 ? "" : command.substring(colon + 1);
+      value.trim();
+      bool valid = true;
+      if (field.endsWith("_config")) {
+        const int c1 = value.indexOf(',');
+        const int c2 = c1 < 0 ? -1 : value.indexOf(',', c1 + 1);
+        const int c3 = c2 < 0 ? -1 : value.indexOf(',', c2 + 1);
+        if (c1 <= 0 || c2 <= c1 || c3 <= c2) valid = false;
+        else {
+          String name = value.substring(0, c1);
+          int pulse = value.substring(c1 + 1, c2).toInt();
+          int repeat = value.substring(c2 + 1, c3).toInt();
+          int interval = value.substring(c3 + 1).toInt();
+          if (name.length() == 0 || name.length() > 20 || name.indexOf(';') >= 0 || name.indexOf(',') >= 0 ||
+              pulse < 50 || pulse > 3000 || repeat < 0 || repeat > 10 || interval < 50 || interval > 5000) valid = false;
+          else { output.name = name; output.pulseMs = (uint16_t)pulse; output.repeatCount = (uint8_t)repeat; output.intervalMs = (uint16_t)interval; }
+        }
+      } else if (field.endsWith("_name")) {
+        if (value.length() == 0 || value.length() > 20 || value.indexOf(';') >= 0 || value.indexOf(',') >= 0) valid = false;
+        else output.name = value;
+      } else if (field.endsWith("_pulse_ms")) {
+        int v = value.toInt(); if (v < 50 || v > 3000) valid = false; else output.pulseMs = v;
+      } else if (field.endsWith("_repeat")) {
+        int v = value.toInt(); if (v < 0 || v > 10) valid = false; else output.repeatCount = v;
+      } else if (field.endsWith("_interval_ms")) {
+        int v = value.toInt(); if (v < 50 || v > 5000) valid = false; else output.intervalMs = v;
+      } else if (field.endsWith("_pulse") && colon < 0) {
+        triggerGpio(index);
+        return;
+      } else valid = false;
+      if (valid) { saveSettings(); setEvent("GPIO" + String(pin) + " ayarı kaydedildi"); }
+      else setEvent("HATA: GPIO ayarı sınır dışında veya geçersiz");
+      return;
+    }
+  }
   if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
     // Mevcut tek tuşlu merkezi kilit: her tetiklemede tahmini durum değişir.
     // Açılma yönü = 1 flaş, kilitlenme yönü = 2 flaş.
@@ -775,6 +957,7 @@ void setup() {
 void loop() {
   const uint32_t now = millis();
   serviceRelay();
+  serviceAuxOutputs();
   serviceHazardSequence();
   serviceTrunk();
   serviceAway();

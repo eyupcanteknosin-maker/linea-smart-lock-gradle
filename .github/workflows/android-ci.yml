@@ -3,7 +3,7 @@ name: Android CI and Release
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, feature/dual-aux-gpio ]
     paths:
       - 'app/**'
       - 'gradle/wrapper/**'

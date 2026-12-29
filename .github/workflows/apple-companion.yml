@@ -15,7 +15,7 @@ on:
 
 concurrency:
   group: apple-companion-macos-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -23,7 +23,7 @@ permissions:
 jobs:
   build:
     name: Build IPA (macOS · Xcode)
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -46,7 +46,7 @@ jobs:
           path: |
             build/DerivedData
             ~/Library/Caches/org.swift.swiftpm
-          key: macos-arm64-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift') }}
+          key: macos-15-intel-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift') }}
           restore-keys: |
             macos-arm64-xcode-${{ steps.xcode.outputs.version }}-
 
@@ -54,7 +54,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/Library/Caches/pip
-          key: macos-arm64-pillow-v1
+          key: macos-15-intel-pillow-v1
 
       - name: Prepare Xcode image assets
         shell: bash

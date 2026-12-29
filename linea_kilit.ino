@@ -92,6 +92,9 @@ bool autoFlash = true;           // otomatik tetikte dörtlü flaş
 uint32_t lastAutoAt = 0;
 uint8_t flashOpenCount = 1;      // Kilit AÇILIRKEN dörtlü flaş sayısı (0..5, 0 = kapalı)
 uint8_t flashLockCount = 2;
+bool hornEnabled = false;         // Korna otomasyonu varsayılan kapalı
+bool hornOnLock = true;
+bool hornOnUnlock = true;
 bool fullPower = true;           // Tam güç: BLE/Wi-Fi verici gücü maksimum, işlemci 240 MHz (kalıcı)
 bool awayLock = true;            // Uzaklaşırken bağlantı kopsa da (aradaki bölgeden) kilitle
 uint8_t awayDelaySec = 4;        // Kopmadan kaç sn sonra kilitlensin (2..30)
@@ -128,7 +131,7 @@ struct GpioConfig {
   uint32_t phaseAt;
 };
 GpioConfig gpioOutputs[3] = {
-  {14, true, "GPIO 14", 150, 1, 300, 0, 0, 0},
+  {14, true, "KORNA", 200, 1, 300, 0, 0, 0},
   {13, false, "GPIO 13", 150, 1, 300, 0, 0, 0},
   {12, false, "GPIO 12", 150, 1, 300, 0, 0, 0}
 };
@@ -218,6 +221,9 @@ void saveSettings() {
   prefs.putUChar("fop", flashOpenCount);
   prefs.putUChar("flk", flashLockCount);
   prefs.putBool("awl", awayLock);
+  prefs.putBool("hn", hornEnabled);
+  prefs.putBool("hl", hornOnLock);
+  prefs.putBool("hu", hornOnUnlock);
   prefs.putBool("fpw", fullPower);
   prefs.putUShort("hpr", hazardPressMs);
   prefs.putUShort("hdl", hazardStartDelayMs);
@@ -249,12 +255,15 @@ void loadSettings() {
   flashOpenCount = prefs.getUChar("fop", 1);
   flashLockCount = prefs.getUChar("flk", 2);
   awayLock = prefs.getBool("awl", true);
+  hornEnabled = prefs.getBool("hn", false);
+  hornOnLock = prefs.getBool("hl", true);
+  hornOnUnlock = prefs.getBool("hu", true);
   fullPower = prefs.getBool("fpw", true);
   hazardPressMs = prefs.getUShort("hpr", 300);
   hazardStartDelayMs = prefs.getUShort("hdl", 0);
   awayDelaySec = prefs.getUChar("awd", 4);
   lostLockMin = prefs.getUChar("llm", 0);
-  const char* defaults[3] = {"GPIO 14", "GPIO 13", "GPIO 12"};
+  const char* defaults[3] = {"KORNA", "GPIO 13", "GPIO 12"};
   for (uint8_t i = 0; i < 3; i++) {
     const String suffix = String(i);
     gpioOutputs[i].name = prefs.getString((String("g") + suffix + "n").c_str(), defaults[i]);
@@ -310,6 +319,7 @@ String makeStatus() {
   s += String(awayDelaySec); s += ","; s += String(lostLockMin); s += ",";
   s += fullPower ? "1," : "0,";
   s += String(hazardPressMs); s += ","; s += String(hazardStartDelayMs); s += ";";
+  s += "HORN:"; s += hornEnabled ? "1," : "0,"; s += hornOnLock ? "1," : "0,"; s += hornOnUnlock ? "1;" : "0;";
   s += "NEAR:"; s += String(nearRssi); s += ";";
   s += "FAR:"; s += String(farRssi); s += ";";
   s += "EVENT_ID:"; s += String(eventCounter); s += ";";
@@ -485,9 +495,10 @@ void startHazardFlash(uint8_t n, const String& source) {
 
 bool triggerCentralLock(const String& source, bool flash = true) {
   if (!pulseRelay(source)) return false;
-  // pulseRelay tahmini durumu değiştirir: AÇIK ise kilit açma (1 flaş),
-  // KİLİTLİ ise kilitleme (2 flaş) kabul edilir.
-  if (flash) startHazardFlash(assumedOpen ? flashOpenCount : flashLockCount, assumedOpen ? "KİLİT AÇILDI" : "KİLİTLENDİ");
+  // Korna, flaşörden bağımsızdır ve yalnızca kullanıcı etkinleştirdiyse çalışır.
+  const bool unlocking = assumedOpen;
+  if (hornEnabled && (unlocking ? hornOnUnlock : hornOnLock)) triggerGpio(0);
+  if (flash) startHazardFlash(unlocking ? flashOpenCount : flashLockCount, unlocking ? "KİLİT AÇILDI" : "KİLİTLENDİ");
   return true;
 }
 
@@ -551,6 +562,18 @@ void processCommand(String command) {
   String lower = command; lower.toLowerCase();
   Serial.print("BLE CMD: "); Serial.println(lower);
 
+  if (lower.startsWith("horn:")) {
+    String v = lower.substring(5);
+    int a = v.indexOf(','), b = a < 0 ? -1 : v.indexOf(',', a + 1);
+    if (a > 0 && b > a) {
+      int en = v.substring(0, a).toInt(), lk = v.substring(a + 1, b).toInt(), ul = v.substring(b + 1).toInt();
+      if ((en == 0 || en == 1) && (lk == 0 || lk == 1) && (ul == 0 || ul == 1)) {
+        hornEnabled = en; hornOnLock = lk; hornOnUnlock = ul; saveSettings();
+        setEvent(hornEnabled ? "Korna otomasyonu etkin" : "Korna otomasyonu kapalı");
+      } else setEvent("HATA: Korna ayarı geçersiz");
+    } else setEvent("HATA: Korna ayarı eksik");
+    return;
+  }
   if (lower.startsWith("gpio")) {
     int pin = lower.substring(4).toInt();
     int index = pin == 14 ? 0 : (pin == 13 ? 1 : (pin == 12 ? 2 : -1));

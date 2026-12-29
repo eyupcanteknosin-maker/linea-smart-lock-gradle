@@ -25,7 +25,7 @@
 #include <Update.h>   // Kablosuz (OTA) güncelleme
 
 static const char* DEVICE_NAME = "Linea_";
-static const char* FIRMWARE_VERSION = "9.0.2";
+static const char* FIRMWARE_VERSION = "9.0.3";
 static const char* WIFI_SSID = "Linea_";
 // OTA güncelleme sayfası (http://192.168.4.1/update) için kullanıcı adı / şifre.
 // KURULUMDAN ÖNCE İKİ ŞİFREYİ DE DEĞİŞTİR.
@@ -35,7 +35,11 @@ static const char* WIFI_PASSWORD = "12345678password"; // Change before installa
 static constexpr uint8_t RELAY_PIN = 25;
 static constexpr uint8_t TRUNK_RELAY_PIN = 27;  // Bagaj açma rölesi (kısa darbe, kilidi serbest bırakır)
 static constexpr uint8_t HAZARD_RELAY_PIN = 26; // Dörtlü rölesi
-static constexpr uint8_t SPARE_RELAY_PIN = 14;  // IN4: şimdilik yedek, pasif tutulur
+static constexpr uint8_t SPARE_RELAY_PIN = 14;  // IN4: mevcut yedek röle, davranışı korunur
+// İki bağımsız çıkış; GPIO12 boot-strapping pinidir ve harici 10k pulldown ister.
+static constexpr uint8_t AUX13_PIN = 13;
+static constexpr uint8_t AUX12_PIN = 12;
+static constexpr uint16_t AUX_PULSE_MS = 350;
 static constexpr bool RELAY_ACTIVE_HIGH = false; // Yeni 4'lü kart: LOW aktif, HIGH pasif
 uint16_t relayPulseMs = 800;   // Kilit rölesi darbe süresi (kalıcı, 200..3000)
 static constexpr uint32_t RELAY_COOLDOWN_MS = 1800;
@@ -112,6 +116,12 @@ uint32_t lastRssiAt = 0;
 uint32_t wifiStartedAt = 0;
 String lastEvent = "Hazir";
 uint32_t eventCounter = 0;
+String gpio13Name = "GPIO 13";
+String gpio12Name = "GPIO 12";
+bool gpio13Active = false;
+bool gpio12Active = false;
+uint32_t gpio13StartedAt = 0;
+uint32_t gpio12StartedAt = 0;
 
 static inline uint8_t relayLevel(bool active) {
   return (active == RELAY_ACTIVE_HIGH) ? HIGH : LOW;
@@ -127,6 +137,15 @@ static inline void trunkRelayWrite(bool active) {
 
 static inline void hazardRelayWrite(bool active) {
   digitalWrite(HAZARD_RELAY_PIN, relayLevel(active));
+}
+
+// GPIO12 is a boot-strapping pin: keep it LOW through reset/boot.
+// Fit an external 10k base-to-emitter pulldown on its transistor.
+static inline void initAuxOutputSafe(uint8_t pin) {
+  pinMode(pin, INPUT);
+  digitalWrite(pin, LOW);
+  pinMode(pin, OUTPUT);
+  digitalWrite(pin, LOW);
 }
 
 // Active-LOW röle kartında HIGH = PASİF.
@@ -145,6 +164,9 @@ static void initAllRelayOutputsSafe() {
   initRelayOutput(TRUNK_RELAY_PIN);
   initRelayOutput(HAZARD_RELAY_PIN);
   initRelayOutput(SPARE_RELAY_PIN);
+  // Separate transistor outputs; do not alter the four existing relay-card pins.
+  initAuxOutputSafe(AUX13_PIN);
+  initAuxOutputSafe(AUX12_PIN);
   delay(5);
 
   // HIGH mandalı hazırlandıktan sonra çıkış sürücüsünü etkinleştir.
@@ -191,6 +213,8 @@ void saveSettings() {
   prefs.putUShort("hdl", hazardStartDelayMs);
   prefs.putUChar("awd", awayDelaySec);
   prefs.putUChar("llm", lostLockMin);
+  prefs.putString("g13n", gpio13Name);
+  prefs.putString("g12n", gpio12Name);
   prefs.end();
 }
 
@@ -215,6 +239,8 @@ void loadSettings() {
   hazardStartDelayMs = prefs.getUShort("hdl", 0);
   awayDelaySec = prefs.getUChar("awd", 4);
   lostLockMin = prefs.getUChar("llm", 0);
+  gpio13Name = prefs.getString("g13n", "GPIO 13");
+  gpio12Name = prefs.getString("g12n", "GPIO 12");
   prefs.end();
   if (autoMode > 2) autoMode = 0;
   if (rssiConfirmations < 2 || rssiConfirmations > 10) rssiConfirmations = 4;
@@ -272,6 +298,11 @@ void publishStatus() {
   String status = makeStatus();
   commandCharacteristic->setValue(status.c_str());
   if (bleConnected) commandCharacteristic->notify();
+  // Keep the existing status packet within its MTU budget; labels use a second short notification.
+  String names = "GPIO13_NAME:" + gpio13Name + ";GPIO12_NAME:" + gpio12Name + ";";
+  commandCharacteristic->setValue(names.c_str());
+  if (bleConnected) commandCharacteristic->notify();
+  commandCharacteristic->setValue(status.c_str());
 }
 
 void setEvent(const String& eventName) {
@@ -282,6 +313,26 @@ void setEvent(const String& eventName) {
   prefs.end();
   Serial.println(eventName);
   publishStatus();
+}
+
+void triggerAuxPulse(uint8_t pin, bool& active, uint32_t& startedAt, const String& label) {
+  if (active) return;
+  digitalWrite(pin, HIGH); // External NPN transistor is active HIGH.
+  active = true;
+  startedAt = millis();
+  setEvent(label + " tetiklendi (" + String(AUX_PULSE_MS) + " ms)");
+}
+
+void serviceAuxOutputs() {
+  const uint32_t now = millis();
+  if (gpio13Active && now - gpio13StartedAt >= AUX_PULSE_MS) {
+    digitalWrite(AUX13_PIN, LOW);
+    gpio13Active = false;
+  }
+  if (gpio12Active && now - gpio12StartedAt >= AUX_PULSE_MS) {
+    digitalWrite(AUX12_PIN, LOW);
+    gpio12Active = false;
+  }
 }
 
 bool pulseRelay(const String& source) {
@@ -454,7 +505,20 @@ void processCommand(String command) {
   String lower = command; lower.toLowerCase();
   Serial.print("BLE CMD: "); Serial.println(lower);
 
-  if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
+  if (lower.startsWith("gpio13_name:") || lower.startsWith("gpio12_name:")) {
+    const bool is13 = lower.startsWith("gpio13_name:");
+    String name = command.substring(12);
+    name.trim();
+    if (name.length() > 0 && name.length() <= 20 && name.indexOf(59) < 0 && name.indexOf(10) < 0 && name.indexOf(13) < 0) {
+      if (is13) gpio13Name = name; else gpio12Name = name;
+      saveSettings();
+      setEvent(String(is13 ? "GPIO13 adı kaydedildi: " : "GPIO12 adı kaydedildi: ") + name);
+    } else setEvent("HATA: Buton adı boş olamaz; en fazla 20 UTF-8 bayt ve noktalı virgülsüz olmalı");
+  } else if (lower == "gpio13_pulse") {
+    triggerAuxPulse(AUX13_PIN, gpio13Active, gpio13StartedAt, gpio13Name);
+  } else if (lower == "gpio12_pulse") {
+    triggerAuxPulse(AUX12_PIN, gpio12Active, gpio12StartedAt, gpio12Name);
+  } else if (lower == "toggle" || lower == "ac" || lower == "kilit" || lower == "1") {
     // Mevcut tek tuşlu merkezi kilit: her tetiklemede tahmini durum değişir.
     // Açılma yönü = 1 flaş, kilitlenme yönü = 2 flaş.
     triggerCentralLock("BLE manuel");
@@ -775,6 +839,7 @@ void setup() {
 void loop() {
   const uint32_t now = millis();
   serviceRelay();
+  serviceAuxOutputs();
   serviceHazardSequence();
   serviceTrunk();
   serviceAway();

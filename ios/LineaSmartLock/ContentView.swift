@@ -205,15 +205,19 @@ struct ContentView: View {
     }
 
     private func gpioConfigSection(pin: Int, name: Binding<String>, pulse: Binding<Int>, repeatCount: Binding<Int>, interval: Binding<Int>) -> some View {
-        Section("GPIO \(pin)") {
-            TextField("Ana ekran buton adı", text: name).textInputAutocapitalization(.words)
-            Stepper("Darbe: \(pulse.wrappedValue) ms", value: pulse, in: 50...3000, step: 50)
-            Stepper("Tekrar: \(repeatCount.wrappedValue)", value: repeatCount, in: 1...10)
-            Stepper("Aralık: \(interval.wrappedValue) ms", value: interval, in: 50...5000, step: 50)
-            Button("GPIO \(pin) ayarlarını ESP32'ye kaydet") {
+        Section("GPIO \\(pin)") {
+            Text("Ana ekrandaki buton adı").font(.caption).foregroundStyle(.secondary)
+            TextField("Örn. Far yak", text: name).textInputAutocapitalization(.words)
+            Text("Darbe süresi").font(.caption).foregroundStyle(.secondary)
+            Stepper("\\(pulse.wrappedValue) ms · çıkışın aktif kalma süresi", value: pulse, in: 50...3000, step: 50)
+            Text("Tekrar sayısı").font(.caption).foregroundStyle(.secondary)
+            Stepper("\\(repeatCount.wrappedValue) · 0 = tekrar yok (tek tetik)", value: repeatCount, in: 0...10)
+            Text("Darbeler arası bekleme").font(.caption).foregroundStyle(.secondary)
+            Stepper("\\(interval.wrappedValue) ms · darbeler arasındaki süre", value: interval, in: 50...5000, step: 50)
+            Button("GPIO \\(pin) ayarlarını ESP32'ye kaydet") {
                 let clean = name.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !clean.isEmpty, !clean.contains(","), !clean.contains(";"), clean.utf8.count <= 20 else { return }
-                vehicle.send("gpio\(pin)_config:\(clean),\(pulse.wrappedValue),\(repeatCount.wrappedValue),\(interval.wrappedValue)")
+                vehicle.send("gpio\\(pin)_config:\\(clean),\\(pulse.wrappedValue),\\(repeatCount.wrappedValue),\\(interval.wrappedValue)")
             }.disabled(!vehicle.isConnected)
         }
     }

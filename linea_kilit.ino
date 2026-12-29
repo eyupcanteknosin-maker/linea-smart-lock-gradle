@@ -262,7 +262,7 @@ void loadSettings() {
     gpioOutputs[i].repeatCount = prefs.getUChar((String("g") + suffix + "r").c_str(), 1);
     gpioOutputs[i].intervalMs = prefs.getUShort((String("g") + suffix + "i").c_str(), 300);
     if (gpioOutputs[i].pulseMs < 50 || gpioOutputs[i].pulseMs > 3000) gpioOutputs[i].pulseMs = 150;
-    if (gpioOutputs[i].repeatCount < 1 || gpioOutputs[i].repeatCount > 10) gpioOutputs[i].repeatCount = 1;
+    if (gpioOutputs[i].repeatCount > 10) gpioOutputs[i].repeatCount = 1;
     if (gpioOutputs[i].intervalMs < 50 || gpioOutputs[i].intervalMs > 5000) gpioOutputs[i].intervalMs = 300;
   }
   prefs.end();
@@ -367,7 +367,7 @@ void serviceAuxOutputs() {
     if (output.phase == 1 && now - output.phaseAt >= output.pulseMs) {
       writeGpioOutput(output, false);
       output.completed++;
-      if (output.completed >= output.repeatCount) {
+      if (output.completed >= max((uint8_t)1, output.repeatCount)) {
         output.phase = 0;
       } else {
         output.phase = 2;
@@ -572,7 +572,7 @@ void processCommand(String command) {
           int repeat = value.substring(c2 + 1, c3).toInt();
           int interval = value.substring(c3 + 1).toInt();
           if (name.length() == 0 || name.length() > 20 || name.indexOf(';') >= 0 || name.indexOf(',') >= 0 ||
-              pulse < 50 || pulse > 3000 || repeat < 1 || repeat > 10 || interval < 50 || interval > 5000) valid = false;
+              pulse < 50 || pulse > 3000 || repeat < 0 || repeat > 10 || interval < 50 || interval > 5000) valid = false;
           else { output.name = name; output.pulseMs = (uint16_t)pulse; output.repeatCount = (uint8_t)repeat; output.intervalMs = (uint16_t)interval; }
         }
       } else if (field.endsWith("_name")) {
@@ -581,7 +581,7 @@ void processCommand(String command) {
       } else if (field.endsWith("_pulse_ms")) {
         int v = value.toInt(); if (v < 50 || v > 3000) valid = false; else output.pulseMs = v;
       } else if (field.endsWith("_repeat")) {
-        int v = value.toInt(); if (v < 1 || v > 10) valid = false; else output.repeatCount = v;
+        int v = value.toInt(); if (v < 0 || v > 10) valid = false; else output.repeatCount = v;
       } else if (field.endsWith("_interval_ms")) {
         int v = value.toInt(); if (v < 50 || v > 5000) valid = false; else output.intervalMs = v;
       } else if (field.endsWith("_pulse") && colon < 0) {

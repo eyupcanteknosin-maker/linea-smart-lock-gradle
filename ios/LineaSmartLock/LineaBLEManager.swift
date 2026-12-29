@@ -42,6 +42,8 @@ final class LineaBLEManager: NSObject, ObservableObject {
     @Published private(set) var fullPower = true
     @Published private(set) var hazPress = 300
     @Published private(set) var hazDelay = 0
+    @Published private(set) var gpio13Name = "GPIO 13"
+    @Published private(set) var gpio12Name = "GPIO 12"
     @Published private(set) var history: [LineaHistoryItem] = []
     @Published private(set) var manualCount = 0
     @Published private(set) var autoCount = 0
@@ -184,6 +186,8 @@ final class LineaBLEManager: NSObject, ObservableObject {
             case "FAR": far = Int(value) ?? far
             case "EVENT": lastEvent = value; parsedEvent = value
             case "EVENT_ID": eventID = value; parsedEventID = value
+            case "GPIO13_NAME": gpio13Name = value.isEmpty ? "GPIO 13" : value
+            case "GPIO12_NAME": gpio12Name = value.isEmpty ? "GPIO 12" : value
             case "CFG":
                 let a = value.split(separator: ",").map { Int($0) }
                 if a.count > 0, let v = a[0] { pulseMs = v }

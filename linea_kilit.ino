@@ -3,7 +3,7 @@
  * ESP32 Dev Module | BLE + Wi-Fi AP
  * BLE device name : Linea_
  * Wi-Fi SSID      : Linea_
- * Relay outputs   : GPIO25 lock, GPIO26 hazard, GPIO27 trunk, GPIO14 spare
+ * Relay outputs   : GPIO25 lock, GPIO26 hazard, GPIO27 trunk, GPIO14 configurable
  * Relay logic     : Active LOW (HIGH = idle, LOW = energized)
  *
  * IMPORTANT:
@@ -25,7 +25,7 @@
 #include <Update.h>   // Kablosuz (OTA) güncelleme
 
 static const char* DEVICE_NAME = "Linea_";
-static const char* FIRMWARE_VERSION = "9.0.3";
+static const char* FIRMWARE_VERSION = "9.0.4";
 static const char* WIFI_SSID = "Linea_";
 // OTA güncelleme sayfası (http://192.168.4.1/update) için kullanıcı adı / şifre.
 // KURULUMDAN ÖNCE İKİ ŞİFREYİ DE DEĞİŞTİR.

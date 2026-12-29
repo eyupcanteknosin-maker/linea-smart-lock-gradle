@@ -197,7 +197,7 @@ struct ContentView: View {
                 }
                 Section { Text("GPIO 14 röle kartında aktif-LOW; GPIO 13 ve GPIO 12 transistör çıkışıdır. GPIO12 için harici 10k pulldown gerekir.").font(.footnote).foregroundStyle(.secondary) }
             }
-            .navigationTitle("Yardımcı çıkışlar")
+            .navigationTitle("Korna ve yardımcı çıkışlar")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Kapat") { showGPIOManagement = false } } }
             .onAppear {
@@ -280,13 +280,7 @@ struct ContentView: View {
                     Toggle("Otomatik korna", isOn: Binding(get: { vehicle.hornEnabled }, set: { vehicle.send("horn:\($0 ? 1 : 0),\(vehicle.hornOnLock ? 1 : 0),\(vehicle.hornOnUnlock ? 1 : 0)") })).tint(.red)
                     Toggle("Kilitlemede çal", isOn: Binding(get: { vehicle.hornOnLock }, set: { vehicle.send("horn:\(vehicle.hornEnabled ? 1 : 0),\($0 ? 1 : 0),\(vehicle.hornOnUnlock ? 1 : 0)") })).tint(.red)
                     Toggle("Kilit açmada çal", isOn: Binding(get: { vehicle.hornOnUnlock }, set: { vehicle.send("horn:\(vehicle.hornEnabled ? 1 : 0),\(vehicle.hornOnLock ? 1 : 0),\($0 ? 1 : 0)") })).tint(.red)
-                    Button { showGPIOManagement = true } label: { Label("Korna süresi ve tekrar ayarları", systemImage: "timer").frame(maxWidth: .infinity).padding(.vertical, 8) }.buttonStyle(.bordered)
-                }.cardStyle()
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("GELİŞMİŞ AYARLAR").font(.headline.bold())
-                    Button { showGPIOManagement = true } label: {
-                        Label("GPIO Yönetimi", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(.vertical, 10)
-                    }.buttonStyle(.bordered).disabled(!vehicle.isConnected)
+                    Button { showGPIOManagement = true } label: { Label("Korna ve yardımcı çıkış ayarları", systemImage: "slider.horizontal.3").frame(maxWidth: .infinity).padding(.vertical, 8) }.buttonStyle(.bordered)
                 }.cardStyle()
                 VStack(alignment: .leading, spacing: 10) {
                     Text("DURUM VE YEDEK").font(.headline.bold())

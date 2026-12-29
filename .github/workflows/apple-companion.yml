@@ -7,14 +7,14 @@ on:
       - "ios/**"
       - ".github/workflows/apple-companion.yml"
   pull_request:
-    branches: [ios-full-parity]
+    branches: [feature/dual-aux-gpio]
     paths:
       - "ios/**"
       - ".github/workflows/apple-companion.yml"
   workflow_dispatch:
 
 concurrency:
-  group: apple-companion-macos-${{ github.ref }}
+  group: apple-companion-arm64-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -23,7 +23,7 @@ permissions:
 jobs:
   build:
     name: Build IPA (macOS · Xcode)
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - name: Checkout
@@ -46,9 +46,9 @@ jobs:
           path: |
             build/DerivedData
             ~/Library/Caches/org.swift.swiftpm
-          key: macos-15-intel-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift') }}
+          key: macos-15-arm64-xcode-${{ steps.xcode.outputs.version }}-${{ hashFiles('ios/project.yml', 'ios/LineaSmartLock/**/*.swift') }}
           restore-keys: |
-            macos-arm64-xcode-${{ steps.xcode.outputs.version }}-
+            macos-15-arm64-xcode-${{ steps.xcode.outputs.version }}-
 
       - name: Cache Python packages
         uses: actions/cache@v4

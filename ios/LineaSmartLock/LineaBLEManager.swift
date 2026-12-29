@@ -45,6 +45,12 @@ final class LineaBLEManager: NSObject, ObservableObject {
     @Published private(set) var hornEnabled = false
     @Published private(set) var hornOnLock = true
     @Published private(set) var hornOnUnlock = true
+    @Published private(set) var hornLockPulseMs = 150
+    @Published private(set) var hornLockRepeat = 2
+    @Published private(set) var hornLockIntervalMs = 300
+    @Published private(set) var hornUnlockPulseMs = 150
+    @Published private(set) var hornUnlockRepeat = 1
+    @Published private(set) var hornUnlockIntervalMs = 300
     @Published private(set) var gpio14Name = "KORNA"
     @Published private(set) var gpio13Name = "GPIO 13"
     @Published private(set) var gpio12Name = "GPIO 12"
@@ -202,6 +208,9 @@ final class LineaBLEManager: NSObject, ObservableObject {
             case "HORN":
                 let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
                 if parts.count == 3 { hornEnabled = parts[0] == "1"; hornOnLock = parts[1] == "1"; hornOnUnlock = parts[2] == "1" }
+            case "HORN_CFG":
+                let a=value.split(separator:",",omittingEmptySubsequences:false).map(String.init)
+                if a.count==6 { if let x=Int(a[0]){hornLockPulseMs=x}; if let x=Int(a[1]){hornLockRepeat=x}; if let x=Int(a[2]){hornLockIntervalMs=x}; if let x=Int(a[3]){hornUnlockPulseMs=x}; if let x=Int(a[4]){hornUnlockRepeat=x}; if let x=Int(a[5]){hornUnlockIntervalMs=x} }
             case "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG":
                 let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
                 if parts.count == 4 {

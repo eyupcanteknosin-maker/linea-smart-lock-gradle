@@ -25,7 +25,7 @@
 #include <Update.h>   // Kablosuz (OTA) güncelleme
 
 static const char* DEVICE_NAME = "Linea_";
-static const char* FIRMWARE_VERSION = "9.0.4";
+static const char* FIRMWARE_VERSION = "9.0.5";
 static const char* WIFI_SSID = "Linea_";
 // OTA güncelleme sayfası (http://192.168.4.1/update) için kullanıcı adı / şifre.
 // KURULUMDAN ÖNCE İKİ ŞİFREYİ DE DEĞİŞTİR.

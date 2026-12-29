@@ -317,6 +317,8 @@ class DemoEngine(
     private var far = -82
     private var event = "Demo oturumu başladı"
     private var eventId = 1L
+    private var gpio13Name = "GPIO 13"
+    private var gpio12Name = "GPIO 12"
     private var nearCount = 0
     private var farCount = 0
     private var lastAuto = 0L

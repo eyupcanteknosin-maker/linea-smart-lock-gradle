@@ -62,12 +62,8 @@ jobs:
         run: |
           mkdir -p firmware/linea_kilit
           cp linea_kilit.ino firmware/linea_kilit/linea_kilit.ino
-          arduino-cli compile --fqbn esp32:esp32:esp32 firmware/linea_kilit
-
-      - name: Package firmware binary
-        run: |
-          mkdir -p build-artifacts/firmware
-          cp firmware/linea_kilit/build/esp32.esp32.esp32/linea_kilit.ino.bin build-artifacts/firmware/LineaSmartAccess-9.0.4.bin
+          arduino-cli compile --fqbn esp32:esp32:esp32 --output-dir build-artifacts/firmware firmware/linea_kilit
+          cp build-artifacts/firmware/linea_kilit.ino.bin build-artifacts/firmware/LineaSmartAccess-9.0.4.bin
 
       - name: Upload ESP32 firmware
         uses: actions/upload-artifact@v4

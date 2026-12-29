@@ -42,8 +42,18 @@ final class LineaBLEManager: NSObject, ObservableObject {
     @Published private(set) var fullPower = true
     @Published private(set) var hazPress = 300
     @Published private(set) var hazDelay = 0
+    @Published private(set) var gpio14Name = "GPIO 14"
     @Published private(set) var gpio13Name = "GPIO 13"
     @Published private(set) var gpio12Name = "GPIO 12"
+    @Published private(set) var gpio14PulseMs = 150
+    @Published private(set) var gpio14Repeat = 1
+    @Published private(set) var gpio14IntervalMs = 300
+    @Published private(set) var gpio13PulseMs = 150
+    @Published private(set) var gpio13Repeat = 1
+    @Published private(set) var gpio13IntervalMs = 300
+    @Published private(set) var gpio12PulseMs = 150
+    @Published private(set) var gpio12Repeat = 1
+    @Published private(set) var gpio12IntervalMs = 300
     @Published private(set) var history: [LineaHistoryItem] = []
     @Published private(set) var manualCount = 0
     @Published private(set) var autoCount = 0
@@ -186,6 +196,20 @@ final class LineaBLEManager: NSObject, ObservableObject {
             case "FAR": far = Int(value) ?? far
             case "EVENT": lastEvent = value; parsedEvent = value
             case "EVENT_ID": eventID = value; parsedEventID = value
+            case "GPIO14_CFG", "GPIO13_CFG", "GPIO12_CFG":
+                let parts = value.split(separator: ",", omittingEmptySubsequences: false).map(String.init)
+                if parts.count == 4 {
+                    let name = parts[0].isEmpty ? key.replacingOccurrences(of: "_CFG", with: "") : parts[0]
+                    let pulse = Int(parts[1]), repeatCount = Int(parts[2]), interval = Int(parts[3])
+                    switch key {
+                    case "GPIO14_CFG":
+                        gpio14Name = name; if let pulse { gpio14PulseMs = pulse }; if let repeatCount { gpio14Repeat = repeatCount }; if let interval { gpio14IntervalMs = interval }
+                    case "GPIO13_CFG":
+                        gpio13Name = name; if let pulse { gpio13PulseMs = pulse }; if let repeatCount { gpio13Repeat = repeatCount }; if let interval { gpio13IntervalMs = interval }
+                    default:
+                        gpio12Name = name; if let pulse { gpio12PulseMs = pulse }; if let repeatCount { gpio12Repeat = repeatCount }; if let interval { gpio12IntervalMs = interval }
+                    }
+                }
             case "GPIO13_NAME": gpio13Name = value.isEmpty ? "GPIO 13" : value
             case "GPIO12_NAME": gpio12Name = value.isEmpty ? "GPIO 12" : value
             case "CFG":

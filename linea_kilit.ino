@@ -129,12 +129,18 @@ struct GpioConfig {
   uint8_t phase; // 0 idle, 1 pulse, 2 gap
   uint8_t completed;
   uint32_t phaseAt;
+  uint16_t activePulseMs;
+  uint8_t activeRepeatCount;
+  uint16_t activeIntervalMs;
 };
 GpioConfig gpioOutputs[3] = {
-  {14, true, "KORNA", 200, 1, 300, 0, 0, 0},
-  {13, false, "GPIO 13", 150, 1, 300, 0, 0, 0},
-  {12, false, "GPIO 12", 150, 1, 300, 0, 0, 0}
+  {14, true, "KORNA", 200, 1, 300, 0, 0, 0, 200, 1, 300},
+  {13, false, "GPIO 13", 150, 1, 300, 0, 0, 0, 150, 1, 300},
+  {12, false, "GPIO 12", 150, 1, 300, 0, 0, 0, 150, 1, 300}
 };
+uint16_t hornLockPulseMs=150, hornUnlockPulseMs=150;
+uint8_t hornLockRepeatCount=2, hornUnlockRepeatCount=1;
+uint16_t hornLockIntervalMs=300, hornUnlockIntervalMs=300;
 
 static inline uint8_t relayLevel(bool active) {
   return (active == RELAY_ACTIVE_HIGH) ? HIGH : LOW;
@@ -224,6 +230,8 @@ void saveSettings() {
   prefs.putBool("hn", hornEnabled);
   prefs.putBool("hl", hornOnLock);
   prefs.putBool("hu", hornOnUnlock);
+  prefs.putUShort("hlp", hornLockPulseMs); prefs.putUChar("hlr", hornLockRepeatCount); prefs.putUShort("hli", hornLockIntervalMs);
+  prefs.putUShort("hup", hornUnlockPulseMs); prefs.putUChar("hur", hornUnlockRepeatCount); prefs.putUShort("hui", hornUnlockIntervalMs);
   prefs.putBool("fpw", fullPower);
   prefs.putUShort("hpr", hazardPressMs);
   prefs.putUShort("hdl", hazardStartDelayMs);
@@ -258,6 +266,8 @@ void loadSettings() {
   hornEnabled = prefs.getBool("hn", false);
   hornOnLock = prefs.getBool("hl", true);
   hornOnUnlock = prefs.getBool("hu", true);
+  hornLockPulseMs=prefs.getUShort("hlp",150); hornLockRepeatCount=prefs.getUChar("hlr",2); hornLockIntervalMs=prefs.getUShort("hli",300);
+  hornUnlockPulseMs=prefs.getUShort("hup",150); hornUnlockRepeatCount=prefs.getUChar("hur",1); hornUnlockIntervalMs=prefs.getUShort("hui",300);
   fullPower = prefs.getBool("fpw", true);
   hazardPressMs = prefs.getUShort("hpr", 300);
   hazardStartDelayMs = prefs.getUShort("hdl", 0);
@@ -339,6 +349,7 @@ void publishStatus() {
     names += String(gpioOutputs[i].repeatCount) + "," + String(gpioOutputs[i].intervalMs) + ";";
   }
   names += "HORN:"; names += hornEnabled ? "1," : "0,"; names += hornOnLock ? "1," : "0,"; names += hornOnUnlock ? "1;" : "0;";
+  names += "HORN_CFG:" + String(hornLockPulseMs)+","+String(hornLockRepeatCount)+","+String(hornLockIntervalMs)+","+String(hornUnlockPulseMs)+","+String(hornUnlockRepeatCount)+","+String(hornUnlockIntervalMs)+";";
   commandCharacteristic->setValue(names.c_str());
   if (bleConnected) commandCharacteristic->notify();
   commandCharacteristic->setValue(status.c_str());
@@ -359,31 +370,29 @@ void writeGpioOutput(GpioConfig& output, bool active) {
   digitalWrite(output.pin, level);
 }
 
-void triggerGpio(uint8_t index) {
+void triggerGpioConfigured(uint8_t index, uint16_t pulseMs, uint8_t repeatCount, uint16_t intervalMs) {
   if (index >= 3) return;
   GpioConfig& output = gpioOutputs[index];
   if (output.phase != 0) { setEvent("RED: " + output.name + " zaten çalışıyor"); return; }
-  output.completed = 0;
-  output.phase = 1;
-  output.phaseAt = millis();
-  writeGpioOutput(output, true);
-  setEvent(output.name + " tetiklendi");
+  output.activePulseMs=pulseMs; output.activeRepeatCount=max((uint8_t)1,repeatCount); output.activeIntervalMs=intervalMs;
+  output.completed=0; output.phase=1; output.phaseAt=millis(); writeGpioOutput(output,true); setEvent(output.name+" tetiklendi");
 }
+void triggerGpio(uint8_t index) { if(index<3) { GpioConfig& o=gpioOutputs[index]; triggerGpioConfigured(index,o.pulseMs,o.repeatCount,o.intervalMs); } }
 
 void serviceAuxOutputs() {
   const uint32_t now = millis();
   for (uint8_t i = 0; i < 3; i++) {
     GpioConfig& output = gpioOutputs[i];
-    if (output.phase == 1 && now - output.phaseAt >= output.pulseMs) {
+    if (output.phase == 1 && now - output.phaseAt >= output.activePulseMs) {
       writeGpioOutput(output, false);
       output.completed++;
-      if (output.completed >= max((uint8_t)1, output.repeatCount)) {
+      if (output.completed >= output.activeRepeatCount) {
         output.phase = 0;
       } else {
         output.phase = 2;
         output.phaseAt = now;
       }
-    } else if (output.phase == 2 && now - output.phaseAt >= output.intervalMs) {
+    } else if (output.phase == 2 && now - output.phaseAt >= output.activeIntervalMs) {
       output.phase = 1;
       output.phaseAt = now;
       writeGpioOutput(output, true);
@@ -497,7 +506,10 @@ bool triggerCentralLock(const String& source, bool flash = true) {
   if (!pulseRelay(source)) return false;
   // Korna, flaşörden bağımsızdır ve yalnızca kullanıcı etkinleştirdiyse çalışır.
   const bool unlocking = assumedOpen;
-  if (hornEnabled && (unlocking ? hornOnUnlock : hornOnLock)) triggerGpio(0);
+  if (hornEnabled && (unlocking ? hornOnUnlock : hornOnLock)) {
+    if(unlocking) triggerGpioConfigured(0,hornUnlockPulseMs,hornUnlockRepeatCount,hornUnlockIntervalMs);
+    else triggerGpioConfigured(0,hornLockPulseMs,hornLockRepeatCount,hornLockIntervalMs);
+  }
   if (flash) startHazardFlash(unlocking ? flashOpenCount : flashLockCount, unlocking ? "KİLİT AÇILDI" : "KİLİTLENDİ");
   return true;
 }
@@ -562,6 +574,14 @@ void processCommand(String command) {
   String lower = command; lower.toLowerCase();
   Serial.print("BLE CMD: "); Serial.println(lower);
 
+  if (lower.startsWith("horn_lock_cfg:") || lower.startsWith("horn_unlock_cfg:")) {
+    bool u=lower.startsWith("horn_unlock_cfg:"); String v=lower.substring(u?16:14);
+    int a=v.indexOf(','), b=a<0?-1:v.indexOf(',',a+1);
+    if(a>0 && b>a) { int p=v.substring(0,a).toInt(), r=v.substring(a+1,b).toInt(), g=v.substring(b+1).toInt();
+      if(p>=50&&p<=3000&&r>=0&&r<=10&&g>=50&&g<=5000) { if(u){hornUnlockPulseMs=p;hornUnlockRepeatCount=r;hornUnlockIntervalMs=g;}else{hornLockPulseMs=p;hornLockRepeatCount=r;hornLockIntervalMs=g;} saveSettings(); publishStatus(); setEvent(u?"Kilit açma korna ayarı kaydedildi":"Kilitleme korna ayarı kaydedildi"); }
+      else setEvent("HATA: Korna ayarı sınır dışında");
+    } else setEvent("HATA: Korna ayarı eksik"); return;
+  }
   if (lower.startsWith("horn:")) {
     String v = lower.substring(5);
     int a = v.indexOf(','), b = a < 0 ? -1 : v.indexOf(',', a + 1);
